@@ -1144,3 +1144,31 @@ test('a step estimate that is not a finite number from 0 to 100000 is refused, a
         assert.equal(result.status, 0, `${estimate}: ${result.stderr}`);
     }
 });
+
+const planWithTitle = (title) => ({ ...CLOCK_PLAN, steps: [{ id: 'T1', title, status: 'pending', estimateMin: 15 }, ...CLOCK_PLAN.steps.slice(1)] });
+
+test('a true retry adds its change line once when the title ends in whitespace or is blank', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, (t) =>
+{
+    for (const title of ['First ', 'First ', 'First\t', '   '])
+    {
+        const { project, documentFile, run } = makeClockProject(t, planWithTitle(title));
+        const planFolder = path.join(project, '.alfred-mods', 'plans');
+        fs.chmodSync(planFolder, 0o555);
+        try { assert.equal(run('2026-12-11T14:00:00Z', '--start', 'T1', '--change', 're').status, 1); }
+        finally { fs.chmodSync(planFolder, 0o755); }
+
+        const retried = run('2026-12-11T14:01:00Z', '--start', 'T1', '--change', 're');
+
+        assert.equal(retried.status, 0, retried.stderr);
+        assert.equal(changeLines(fs.readFileSync(documentFile, 'utf8'), 're').length, 1, JSON.stringify(title));
+    }
+});
+
+test('the row written for a title that ends in a space keeps that space', (t) =>
+{
+    const { documentFile, run } = makeClockProject(t, planWithTitle('First '));
+
+    assert.equal(run('2026-12-11T14:00:00Z', '--start', 'T1').status, 0);
+
+    assert.ok(fs.readFileSync(documentFile, 'utf8').split('\n').includes('| T1 First  | 15m | <1m | ≈15m | in progress |'));
+});
