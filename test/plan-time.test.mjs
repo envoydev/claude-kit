@@ -205,3 +205,84 @@ test('the command fails with the reason on a missing plan file, an unknown optio
     }
     assert.equal(fs.existsSync(document), false);
 });
+
+// The fix pass: each test below failed before its fix.
+
+test('the command writes the document when run through a symlinked folder', (t) =>
+{
+    const dir = makeTempDir(t, 'plan-time-link');
+    writeFiles(dir, { 'real/plan.json': { version: 1, steps: WORKED_EXAMPLE } });
+    fs.mkdirSync(path.join(dir, 'real', 'kit'));
+    fs.copyFileSync(SCRIPT, path.join(dir, 'real', 'kit', 'plan-time.mjs'));
+    fs.symlinkSync(path.join(dir, 'real'), path.join(dir, 'link'));
+    const document = path.join(dir, 'out.md');
+
+    const result = runNode(path.join(dir, 'link', 'kit', 'plan-time.mjs'), [path.join(dir, 'link', 'plan.json'), document, '--now', '2026-12-11T14:22:00Z']);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(fs.readFileSync(document, 'utf8'), /\| Total \| 1h \| 54m \|/);
+});
+
+test('a section with no closing rule stops at a # heading and keeps the bullets after it', () =>
+{
+    const out = applyTimeSection('## Time\n\nold\n\n# SDD ledger\n\n- 16:06 started\n- T1 done\n', { steps: WORKED_EXAMPLE, now: NOW });
+
+    assert.ok(out.endsWith('\n---\n\n# SDD ledger\n\n- 16:06 started\n- T1 done\n'), out);
+    assert.ok(!out.includes('old'));
+    assert.ok(!out.split('## Time')[1].split('---')[0].includes('16:06 started'));
+});
+
+test('a section with no closing rule stops at a ### heading before a later rule', () =>
+{
+    const out = applyTimeSection('## Time\n\nold\n\n### Task 1\n\n- step a\n\n---\n\n### Task 2\n', { steps: WORKED_EXAMPLE, now: NOW });
+
+    assert.ok(out.includes('\n---\n\n### Task 1\n\n- step a\n\n---\n\n### Task 2\n'), out);
+    assert.ok(!out.includes('old'));
+});
+
+test('only a dated change line with a total is kept from the old section', () =>
+{
+    const old = '## Time\n\nold\n\n- 2026-12-11 14:05 T4 re-estimated: total 1h 5m → 1h\n- a note of the user\'s\n\n---\n';
+    const out = applyTimeSection(old, { steps: WORKED_EXAMPLE, now: NOW });
+
+    assert.ok(out.includes('- 2026-12-11 14:05 T4 re-estimated: total 1h 5m → 1h\n'));
+    assert.ok(!out.includes('a note of the user'));
+});
+
+test('a ## Time, a # title and a --- inside a fenced code block are not the document\'s own', () =>
+{
+    const text = '# Plan\n\n```md\n## Time\n---\n# Not a title\n```\n\n~~~\n## Task 0\n~~~\n\n## Task 1\n\nBody.\n';
+    const out = applyTimeSection(text, { steps: WORKED_EXAMPLE, now: NOW });
+
+    assert.ok(out.includes('```md\n## Time\n---\n# Not a title\n```\n\n~~~\n## Task 0\n~~~\n\n## Time\n\n| Step'), out);
+    assert.ok(out.endsWith('\n---\n\n## Task 1\n\nBody.\n'));
+
+    const again = applyTimeSection(out, { steps: WORKED_EXAMPLE, now: NOW });
+    assert.equal(again, out);
+});
+
+test('a waited mark stays on a step whose title has a bar', () =>
+{
+    const steps = [{ id: 'T1', title: 'Pipe | step', status: 'done', estimateMin: 10, startedAt: at('13:00'), doneAt: at('13:20') }];
+    const first = applyTimeSection('# P\n', { steps, now: NOW, waited: new Set(['T1']) });
+    const second = applyTimeSection(first, { steps, now: NOW });
+
+    assert.match(second, /\| T1 Pipe \\\| step \| 10m \| 20m \(waited\) \|/);
+});
+
+test('with only over-by steps open, Total Left is -', () =>
+{
+    const steps = [{ id: 'T1', title: 'One', status: 'in_progress', estimateMin: 10, startedAt: at('14:02') }];
+
+    assert.ok(render(steps).includes('| Total | 10m | 20m | - | 0/1 done |'));
+});
+
+test('a ratio under 0.1 keeps its first significant digit, as the Plan tab does', () =>
+{
+    const steps = [
+        { id: 'T1', title: 'A', status: 'done', estimateMin: 100, startedAt: at('13:00'), doneAt: at('13:05') },
+        { id: 'T2', title: 'B', status: 'done', estimateMin: 100, startedAt: at('13:05'), doneAt: at('13:10') },
+    ];
+
+    assert.ok(render(steps).some((line) => line.startsWith('Ratio ×0.05 from 2 done steps.')));
+});
