@@ -394,3 +394,48 @@ test('the real kit takes the old communication hook script and its settings entr
     assert.equal(commands.some((command) => command.includes('communication-hook')), false);
     assert.equal(commands.some((command) => command.includes('agent-reminders.mjs')), true);
 });
+
+const ALLOW_BASE = (retired = []) => ({
+    ...SHARED,
+    'settings.base.json': { ...SHARED['settings.base.json'], permissions: { deny: ['Read(.env)'], allow: ['Bash(kit a)', 'Bash(kit b)'] } },
+    'retired.json': { ...SHARED['retired.json'], allowRules: retired },
+});
+
+test("the settings merge joins the base allow list with the repo's own, base first, and a second sync changes nothing", (t) =>
+{
+    const kit = makeKit(t, ALLOW_BASE());
+    const repo = makeRepo(t, {
+        ...REPO_VARS,
+        '.claude/settings.json': { permissions: { allow: ['Bash(own)', 'Bash(kit b)'] } },
+    });
+
+    sync(kit, repo);
+    const first = read(repo, '.claude/settings.json');
+    sync(kit, repo);
+
+    assert.deepEqual(JSON.parse(first).permissions.allow, ['Bash(kit a)', 'Bash(kit b)', 'Bash(own)']);
+    assert.equal(read(repo, '.claude/settings.json'), first);
+});
+
+test('the settings merge writes no allow key when neither the base nor the repo has an allow list', (t) =>
+{
+    const kit = makeKit(t, SHARED);
+    const repo = makeRepo(t, REPO_VARS);
+
+    sync(kit, repo);
+
+    assert.equal('allow' in readJson(path.join(repo, '.claude/settings.json')).permissions, false);
+});
+
+test("a retired allow rule is removed from the repo's settings and its own rule stays", (t) =>
+{
+    const kit = makeKit(t, ALLOW_BASE(['Bash(kit b)', 'Bash(old)', 'Bash(never there)']));
+    const repo = makeRepo(t, {
+        ...REPO_VARS,
+        '.claude/settings.json': { permissions: { allow: ['Bash(old)', 'Bash(own)'] } },
+    });
+
+    sync(kit, repo);
+
+    assert.deepEqual(readJson(path.join(repo, '.claude/settings.json')).permissions.allow, ['Bash(kit a)', 'Bash(own)']);
+});

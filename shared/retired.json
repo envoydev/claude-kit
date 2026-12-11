@@ -6,6 +6,7 @@
     "skill-creator@claude-plugins-official",
     "pr-review-toolkit@claude-plugins-official"
   ],
+  "allowRules": [],
   "mcpServers": [],
   "kitFiles": [
     "communication-hook.mjs"

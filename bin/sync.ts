@@ -18,13 +18,13 @@
 //     the last reply went over;
 //   - <repo>/.claude/kit/settings.json completed: every one of the nine names it lacks is added, from the defaults and the
 //     repo's agent files, with an empty environment; the values it holds stay;
-//   - shared/settings.base.json merged into <repo>/.claude/settings.json: the deny list joined, the base
-//     plugins switched on beside the repo's own, the kit's hooks added after the repo's own for each event, every
+//   - shared/settings.base.json merged into <repo>/.claude/settings.json: the deny and allow lists joined (the
+//     base entries first, then the repo's own), the base plugins switched on beside the repo's own, the kit's hooks added after the repo's own for each event, every
 //     other key the base carries taken from it and the rest the repo's;
 //   - shared/mcp.json merged into <repo>/.mcp.json: each kit server replaces the one of its name, the repo's own
 //     servers and keys are kept. The file is machine-local and git-ignored in every repo, so each machine syncs.
-//   - shared/retired.json names the plugins and MCP servers the kit shared once and dropped: both merges only add,
-//     so each sync takes those out of the project's settings and .mcp.json. An install record is left to the CLI.
+//   - shared/retired.json names the plugins, allow rules (allowRules) and MCP servers the kit shared once and
+//     dropped: the merges only add, so each sync takes those out of the project's settings and .mcp.json. An install record is left to the CLI.
 //     It names too the scripts under <repo>/.claude/kit/ the kit shipped once and dropped (kitFiles): a sync removes them.
 // The kit's own dir (.) takes the same files, so a session in it loads the rules and skills it shares. They are
 // copies of shared/ and git-ignored there; only its settings, its .claude/kit/repo.json and its .claude/kit/settings.json
@@ -46,11 +46,16 @@ import { completeKitSettings } from './kit-settings.mjs';
 type Lock = { kit: string; files: Record<string, string> };
 type RepoVars = Readonly<Record<string, string | readonly string[]>>;
 type McpConfig = Record<string, unknown> & { mcpServers?: Record<string, unknown> };
-type Retired = { plugins?: readonly string[]; mcpServers?: readonly string[]; kitFiles?: readonly string[] };
+type Retired = {
+    plugins?: readonly string[];
+    allowRules?: readonly string[];
+    mcpServers?: readonly string[];
+    kitFiles?: readonly string[];
+};
 type HookGroup = Record<string, unknown> & { hooks?: readonly { command?: unknown }[] };
 type HookMap = Record<string, readonly HookGroup[]>;
 type Settings = Record<string, unknown> & {
-    permissions?: { deny?: string[] } & Record<string, unknown>;
+    permissions?: { deny?: string[]; allow?: string[] } & Record<string, unknown>;
     enabledPlugins?: Record<string, boolean>;
     hooks?: HookMap;
 };
@@ -80,12 +85,17 @@ function listFiles(dir: string, base = dir): string[]
     });
 }
 
-function mergeSettings(current: Settings, base: Settings): Settings
+function mergeSettings(current: Settings, base: Settings, retiredAllow: readonly string[] = []): Settings
 {
     const out: Settings = { ...current };
     const deny = [...(base.permissions?.deny ?? [])];
     for (const rule of current.permissions?.deny ?? []) if (!deny.includes(rule)) deny.push(rule);
     out.permissions = { ...current.permissions, deny };
+    // The allow list joins the same way; a rule retired.json names is dropped, and no empty list is added to a repo without one.
+    const allow = [...(base.permissions?.allow ?? [])];
+    for (const rule of current.permissions?.allow ?? []) if (!allow.includes(rule)) allow.push(rule);
+    const kept = allow.filter((rule) => !retiredAllow.includes(rule));
+    if (kept.length || current.permissions?.allow) out.permissions.allow = kept;
     out.enabledPlugins = { ...current.enabledPlugins, ...base.enabledPlugins };
     for (const [key, value] of Object.entries(base))
         if (key !== 'permissions' && key !== 'enabledPlugins' && key !== 'hooks') out[key] = value;
@@ -182,7 +192,7 @@ function syncSettings(repo: string, write: Write): void
     const retired = readJson<Retired>(path.join(SHARED, 'retired.json'), {});
     const settingsFile = path.join(repo, '.claude', 'settings.json');
     const base = readJson<Settings>(path.join(SHARED, 'settings.base.json'), {});
-    const settings = mergeSettings(readJson<Settings>(settingsFile, {}), base);
+    const settings = mergeSettings(readJson<Settings>(settingsFile, {}), base, retired.allowRules ?? []);
     settings.enabledPlugins = without(settings.enabledPlugins ?? {}, retired.plugins ?? []);
     write('.claude/settings.json', `${JSON.stringify(settings, null, 2)}\n`);
 
