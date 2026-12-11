@@ -867,19 +867,23 @@ test('two real calls with the same --change text, minutes apart, give two change
     assert.match(lines[1], /^- 2026-12-11 14:10 note: total /);
 });
 
-test('isRetry: the document is ahead of the plan for every named step, and some action has no effect on the plan yet', () =>
+test('isRetry: the document is ahead of the plan for every named step by one row with its label, and some action has no effect on the plan yet', () =>
 {
-    const pending = [{ id: 'T1', status: 'pending' }, { id: 'T2', status: 'pending' }];
-    const started = [{ id: 'T1', status: 'in_progress' }, { id: 'T2', status: 'pending' }];
+    const step = (id, status) => ({ id, status, label: `${id} Title` });
+    const pending = [step('T1', 'pending'), step('T2', 'pending')];
+    const started = [step('T1', 'in_progress'), step('T2', 'pending')];
+    const row = (id, state, label = `${id} Title`) => [id, [{ label, state }]];
     const start = [{ kind: 'start', id: 'T1' }];
 
-    assert.equal(isRetry({ actions: start, steps: pending, states: new Map([['T1', 'in progress']]) }), true);
-    assert.equal(isRetry({ actions: [{ kind: 'start', id: 'T1' }, { kind: 'done', id: 'T1' }], steps: pending, states: new Map([['T1', 'done']]) }), true);
-    assert.equal(isRetry({ actions: start, steps: pending, states: new Map([['T1', 'pending']]) }), false);
-    assert.equal(isRetry({ actions: [{ kind: 'done', id: 'T1' }], steps: started, states: new Map([['T1', 'in progress']]) }), false);
-    assert.equal(isRetry({ actions: [{ kind: 'start', id: 'T1' }, { kind: 'skip', id: 'T2' }], steps: pending, states: new Map([['T1', 'in progress']]) }), false);
-    assert.equal(isRetry({ actions: start, steps: pending, states: new Map() }), false);
-    assert.equal(isRetry({ actions: [], steps: pending, states: new Map([['T1', 'in progress']]) }), false);
+    assert.equal(isRetry({ actions: start, steps: pending, rows: new Map([row('T1', 'in progress')]) }), true);
+    assert.equal(isRetry({ actions: [{ kind: 'start', id: 'T1' }, { kind: 'done', id: 'T1' }], steps: pending, rows: new Map([row('T1', 'done')]) }), true);
+    assert.equal(isRetry({ actions: start, steps: pending, rows: new Map([row('T1', 'pending')]) }), false);
+    assert.equal(isRetry({ actions: [{ kind: 'done', id: 'T1' }], steps: started, rows: new Map([row('T1', 'in progress')]) }), false);
+    assert.equal(isRetry({ actions: [{ kind: 'start', id: 'T1' }, { kind: 'skip', id: 'T2' }], steps: pending, rows: new Map([row('T1', 'in progress')]) }), false);
+    assert.equal(isRetry({ actions: start, steps: pending, rows: new Map() }), false);
+    assert.equal(isRetry({ actions: [], steps: pending, rows: new Map([row('T1', 'in progress')]) }), false);
+    assert.equal(isRetry({ actions: start, steps: pending, rows: new Map([row('T1', 'in progress', 'T1 Other')]) }), false);
+    assert.equal(isRetry({ actions: start, steps: pending, rows: new Map([['T1', [{ label: 'T1 Title', state: 'in progress' }, { label: 'T1 by hand', state: 'in progress' }]]]) }), false);
 });
 
 // Output: after the action lines, the rows the flags changed, the Total row and the change line this call added.
@@ -1081,5 +1085,62 @@ test('a --change text with U+2028 or U+2029 is refused like a control character,
         assert.equal(result.status, 1, result.stdout);
         assert.match(result.stderr, /control character/);
         assert.deepEqual(snapshot(), before);
+    }
+});
+
+test('a call whose plan write fails twice and then works adds its change line once', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, (t) =>
+{
+    const { project, documentFile, run } = makeClockProject(t);
+    const planFolder = path.join(project, '.alfred-mods', 'plans');
+    fs.chmodSync(planFolder, 0o555);
+    try
+    {
+        assert.equal(run('2026-12-11T14:00:00Z', '--start', 'T1', '--change', 're').status, 1);
+        assert.equal(run('2026-12-11T14:01:00Z', '--start', 'T1', '--change', 're').status, 1);
+    }
+    finally { fs.chmodSync(planFolder, 0o755); }
+
+    const third = run('2026-12-11T14:02:00Z', '--start', 'T1', '--change', 're');
+
+    assert.equal(third.status, 0, third.stderr);
+    assert.equal(changeLines(fs.readFileSync(documentFile, 'utf8'), 're').length, 1);
+});
+
+test('a hand-added row for a named step, with the same totals and change text, makes the call no retry', (t) =>
+{
+    const { planFile, documentFile, run, readPlan } = makeClockProject(t);
+    assert.equal(run('2026-12-11T14:00:00Z', '--start', 'T1', '--change', 're').status, 0);
+    fs.writeFileSync(documentFile, fs.readFileSync(documentFile, 'utf8').replace('| Total |', '| T1 note by hand | 1m | - | - | in progress |\n| Total |'));
+    const plan = readPlan();
+    plan.steps[0] = { id: 'T1', title: 'First', status: 'pending', estimateMin: 15 };
+    fs.writeFileSync(planFile, `${JSON.stringify(plan, null, 2)}\n`);
+
+    assert.equal(run('2026-12-11T14:00:30Z', '--start', 'T1', '--change', 're').status, 0);
+
+    assert.equal(changeLines(fs.readFileSync(documentFile, 'utf8'), 're').length, 2);
+});
+
+test('a step estimate that is not a finite number from 0 to 100000 is refused, and 0 and 100000 are taken', (t) =>
+{
+    for (const estimate of ['1e16', '-1', '1e400', '100001'])
+    {
+        const { planFile, run, snapshot } = makeClockProject(t);
+        fs.writeFileSync(planFile, `{"version":1,"steps":[{"id":"T1","status":"pending","estimateMin":${estimate}}]}\n`);
+        const before = snapshot();
+
+        const result = run('2026-12-11T14:00:00Z', '--start', 'T1');
+
+        assert.equal(result.status, 1, `${estimate}: ${result.stdout}`);
+        assert.match(result.stderr, /estimateMin/);
+        assert.deepEqual(snapshot(), before);
+    }
+    for (const estimate of ['0', '100000'])
+    {
+        const { planFile, run } = makeClockProject(t);
+        fs.writeFileSync(planFile, `{"version":1,"steps":[{"id":"T1","status":"pending","estimateMin":${estimate}}]}\n`);
+
+        const result = run('2026-12-11T14:00:00Z', '--start', 'T1');
+
+        assert.equal(result.status, 0, `${estimate}: ${result.stderr}`);
     }
 });
