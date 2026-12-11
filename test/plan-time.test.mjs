@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { applyTimeSection, formatMinutes, renderTimeSection, writeFileAtomic } from '../bin/plan-time.mjs';
+import { applyTimeSection, formatMinutes, isRetry, renderTimeSection, writeFileAtomic } from '../bin/plan-time.mjs';
 import { REAL_KIT, makeRepo, makeTempDir, runNode, writeFiles } from './support.mjs';
 
 const SCRIPT = path.join(REAL_KIT, 'bin', 'plan-time.mjs');
@@ -826,4 +826,56 @@ test('the rewritten plan file keeps its mode', { skip: process.platform === 'win
 
         assert.equal(fs.statSync(planFile).mode & 0o777, mode, mode.toString(8));
     }
+});
+
+const changeLines = (text, word) => text.split('\n').filter((line) => line.startsWith('- ') && line.includes(`${word}: total `));
+
+test('a call that runs again after a failed plan write adds its change line once', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, (t) =>
+{
+    const { project, documentFile, run, readPlan } = makeClockProject(t);
+    const planFolder = path.join(project, '.alfred-mods', 'plans');
+    fs.chmodSync(planFolder, 0o555);
+    let failed;
+    try { failed = run('2026-12-11T14:00:00Z', '--start', 'T1', '--change', 're-est'); }
+    finally { fs.chmodSync(planFolder, 0o755); }
+
+    assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+    assert.equal(readPlan().steps[0].status, 'pending');
+    assert.equal(changeLines(fs.readFileSync(documentFile, 'utf8'), 're-est').length, 1);
+
+    const retried = run('2026-12-11T14:01:00Z', '--start', 'T1', '--change', 're-est');
+
+    assert.equal(retried.status, 0, retried.stderr);
+    assert.equal(readPlan().steps[0].status, 'in_progress');
+    const text = fs.readFileSync(documentFile, 'utf8');
+    assert.equal(changeLines(text, 're-est').length, 1, text);
+    assert.match(text, /\| T1 First \|.*in progress \|/);
+});
+
+test('two real calls with the same --change text, minutes apart, give two change lines', (t) =>
+{
+    const { documentFile, run } = makeClockProject(t);
+
+    assert.equal(run('2026-12-11T14:00:00Z', '--start', 'T1', '--change', 'note').status, 0);
+    assert.equal(run('2026-12-11T14:10:00Z', '--done', 'T1', '--change', 'note').status, 0);
+
+    const lines = changeLines(fs.readFileSync(documentFile, 'utf8'), 'note');
+    assert.equal(lines.length, 2, lines.join('\n'));
+    assert.match(lines[0], /^- 2026-12-11 14:00 note: total /);
+    assert.match(lines[1], /^- 2026-12-11 14:10 note: total /);
+});
+
+test('isRetry: the document is ahead of the plan for every named step, and some action has no effect on the plan yet', () =>
+{
+    const pending = [{ id: 'T1', status: 'pending' }, { id: 'T2', status: 'pending' }];
+    const started = [{ id: 'T1', status: 'in_progress' }, { id: 'T2', status: 'pending' }];
+    const start = [{ kind: 'start', id: 'T1' }];
+
+    assert.equal(isRetry({ actions: start, steps: pending, states: new Map([['T1', 'in progress']]) }), true);
+    assert.equal(isRetry({ actions: [{ kind: 'start', id: 'T1' }, { kind: 'done', id: 'T1' }], steps: pending, states: new Map([['T1', 'done']]) }), true);
+    assert.equal(isRetry({ actions: start, steps: pending, states: new Map([['T1', 'pending']]) }), false);
+    assert.equal(isRetry({ actions: [{ kind: 'done', id: 'T1' }], steps: started, states: new Map([['T1', 'in progress']]) }), false);
+    assert.equal(isRetry({ actions: [{ kind: 'start', id: 'T1' }, { kind: 'skip', id: 'T2' }], steps: pending, states: new Map([['T1', 'in progress']]) }), false);
+    assert.equal(isRetry({ actions: start, steps: pending, states: new Map() }), false);
+    assert.equal(isRetry({ actions: [], steps: pending, states: new Map([['T1', 'in progress']]) }), false);
 });
