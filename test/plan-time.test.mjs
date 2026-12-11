@@ -576,6 +576,9 @@ const MIXED_PLAN = {
     ],
 };
 
+// A typed --now with a state flag is refused unless this variable is set, so a run cannot type a time.
+const TEST_CLOCK_ENV = { ...process.env, PLAN_TIME_TEST_NOW: '1' };
+
 // A project with one plan file (the given object) and the command run in it; `at` is the fixed clock of each call.
 function makeClockProject(t, plan = CLOCK_PLAN)
 {
@@ -583,7 +586,7 @@ function makeClockProject(t, plan = CLOCK_PLAN)
     writeFiles(project, { [PLAN]: plan });
     const planFile = path.join(project, PLAN);
     const documentFile = path.join(project, LEDGER);
-    const run = (clock, ...args) => runNode(SCRIPT, [PLAN, LEDGER, ...args, '--now', clock], { cwd: project });
+    const run = (clock, ...args) => runNode(SCRIPT, [PLAN, LEDGER, ...args, '--now', clock], { cwd: project, env: TEST_CLOCK_ENV });
     const readPlan = () => JSON.parse(fs.readFileSync(planFile, 'utf8'));
     const snapshot = () => [fs.readFileSync(planFile), fs.existsSync(documentFile) ? fs.readFileSync(documentFile) : null];
     return { project, planFile, documentFile, run, readPlan, snapshot };
@@ -724,7 +727,7 @@ test('the flags work only on a plan file under .alfred-mods/plans, never on a li
     const outside = fs.readFileSync(path.join(project, 'outside.json'));
     fs.symlinkSync(planFile, path.join(project, '.alfred-mods/plans/link.json'));
     const before = snapshot();
-    const call = (plan, ...args) => runNode(SCRIPT, [plan, LEDGER, ...args, '--now', '2026-12-11T14:00:00Z'], { cwd: project });
+    const call = (plan, ...args) => runNode(SCRIPT, [plan, LEDGER, ...args, '--now', '2026-12-11T14:00:00Z'], { cwd: project, env: TEST_CLOCK_ENV });
 
     assert.equal(call('outside.json', '--start', 'T1').status, 1);
     assert.equal(call('.alfred-mods/other/p.json', '--start', 'T1').status, 1);
@@ -748,4 +751,79 @@ test('a hard-linked plan file is refused for the flags', (t) =>
     assert.equal(result.status, 1);
     assert.match(result.stderr, /hard link/);
     assert.deepEqual(snapshot(), before);
+});
+
+// Clock stamps, fix pass.
+
+test('--now with a state flag is refused unless the test variable is set, and --now alone still works', (t) =>
+{
+    const { project, snapshot } = makeClockProject(t);
+    const before = snapshot();
+    const typed = (...args) => runNode(SCRIPT, [PLAN, LEDGER, ...args, '--now', '2026-12-11T14:00:00Z'], { cwd: project, env: { PATH: process.env.PATH } });
+
+    for (const flag of ['--start', '--skip'])
+    {
+        const refused = typed(flag, 'T1');
+        assert.equal(refused.status, 1, flag);
+        assert.match(refused.stderr, /--now/);
+    }
+    assert.deepEqual(snapshot(), before);
+    assert.equal(typed().status, 0);
+    assert.equal(typed('--change', 'noted').status, 0);
+});
+
+test('a document that cannot be written leaves the plan file as it was, so the same call can run again', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, (t) =>
+{
+    const { documentFile, planFile, run, readPlan } = makeClockProject(t);
+    assert.equal(run('2026-12-11T14:00:00Z').status, 0);
+    const planBefore = fs.readFileSync(planFile);
+    const documentBefore = fs.readFileSync(documentFile);
+    fs.chmodSync(documentFile, 0o444);
+
+    const failed = run('2026-12-11T14:05:00Z', '--start', 'T1');
+
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, /cannot write the document/);
+    assert.deepEqual(fs.readFileSync(planFile), planBefore);
+    assert.deepEqual(fs.readFileSync(documentFile), documentBefore);
+
+    fs.chmodSync(documentFile, 0o644);
+    const retried = run('2026-12-11T14:06:00Z', '--start', 'T1');
+    assert.equal(retried.status, 0, retried.stderr);
+    assert.equal(readPlan().steps[0].status, 'in_progress');
+    assert.match(fs.readFileSync(documentFile, 'utf8'), /\| T1 First \|.*in progress \|/);
+});
+
+test('the temp file is removed only when this call made it: a symlink or a folder in its place stays', (t) =>
+{
+    const dir = makeTempDir(t, 'plan-time-temp');
+    writeFiles(dir, { 'victim.txt': 'victim\n', 'target.json': 'old\n' });
+    const target = path.join(dir, 'target.json');
+    const temp = path.join(dir, 'in-the-way.tmp');
+    const tempName = path.basename(temp);
+
+    fs.symlinkSync(path.join(dir, 'victim.txt'), temp);
+    assert.throws(() => writeFileAtomic(target, 'new\n', tempName), /already exists/);
+    assert.ok(fs.lstatSync(temp).isSymbolicLink());
+    assert.equal(fs.readFileSync(path.join(dir, 'victim.txt'), 'utf8'), 'victim\n');
+    assert.equal(fs.readFileSync(target, 'utf8'), 'old\n');
+    fs.unlinkSync(temp);
+
+    fs.mkdirSync(path.join(temp, 'inner'), { recursive: true });
+    assert.throws(() => writeFileAtomic(target, 'new\n', tempName), /already exists/);
+    assert.ok(fs.statSync(path.join(temp, 'inner')).isDirectory());
+    assert.equal(fs.readFileSync(target, 'utf8'), 'old\n');
+});
+
+test('the rewritten plan file keeps its mode', { skip: process.platform === 'win32' }, (t) =>
+{
+    for (const mode of [0o600, 0o664])
+    {
+        const { planFile, run } = makeClockProject(t);
+        fs.chmodSync(planFile, mode);
+
+        assert.equal(run('2026-12-11T14:00:00Z', '--start', 'T1').status, 0);
+
+        assert.equal(fs.statSync(planFile).mode & 0o777, mode, mode.toString(8));
+    }
 });
