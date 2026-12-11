@@ -11,8 +11,8 @@
 //   - <repo>/.claude/kit/settings.mjs, kit-settings.mjs, constants.mjs and status-hook.mjs: the pass score, the five role
 //     models and the three switches the repo's .claude/kit/settings.json carries, printed and saved
 //     for the skills that read them and added to every request by the UserPromptSubmit hook;
-//   - <repo>/.claude/kit/plan-time.mjs: writes the `## Time` section of a plan document or ledger from the plan file, for the
-//     solve-task skill;
+//   - <repo>/.claude/kit/plan-time.mjs and plan-time-retry.mjs: write the `## Time` section of a plan document or ledger
+//     from the plan file, for the solve-task skill (the first imports the second, so they ship together);
 //   - <repo>/.claude/kit/agent-reminders.mjs and reply-budget.mjs: the second UserPromptSubmit hook, which sends the
 //     reminder line of each rule in its list (communication, then cleanup) and a note on the communication line when
 //     the last reply went over;
@@ -148,6 +148,7 @@ const KIT_FILES: readonly (readonly [shipped: string, source: string])[] = [
     ['audit-scope.mjs', 'audit-scope.mjs'],
     ['audit-items.mjs', 'audit-items.mjs'],
     ['plan-time.mjs', 'plan-time.mjs'],
+    ['plan-time-retry.mjs', 'plan-time-retry.mjs'],
     ['README.md', 'kit-readme.md'],
 ];
 

@@ -57,6 +57,7 @@ test('ships the check, settings, status-hook, prove-plan, plan-time and audit-sc
         ['audit-scope.mjs', 'audit-scope.mjs'],
         ['audit-items.mjs', 'audit-items.mjs'],
         ['plan-time.mjs', 'plan-time.mjs'],
+        ['plan-time-retry.mjs', 'plan-time-retry.mjs'],
         ['README.md', 'kit-readme.md'],
     ];
     for (const [shipped, source] of shippedFiles)
