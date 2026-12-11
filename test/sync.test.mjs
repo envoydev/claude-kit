@@ -37,7 +37,7 @@ test('copies a shared file to the same path under .claude and records it in the 
     assert.match(lock.kit, /^claude-kit@/);
 });
 
-test('ships the check, settings, status-hook, prove-plan and audit-scope scripts and the readme into .claude/kit', (t) =>
+test('ships the check, settings, status-hook, prove-plan, plan-time and audit-scope scripts and the readme into .claude/kit', (t) =>
 {
     const kit = makeKit(t, SHARED);
     const repo = makeRepo(t, REPO_VARS);
@@ -56,6 +56,7 @@ test('ships the check, settings, status-hook, prove-plan and audit-scope scripts
         ['plan-replay.mjs', 'plan-replay.mjs'],
         ['audit-scope.mjs', 'audit-scope.mjs'],
         ['audit-items.mjs', 'audit-items.mjs'],
+        ['plan-time.mjs', 'plan-time.mjs'],
         ['README.md', 'kit-readme.md'],
     ];
     for (const [shipped, source] of shippedFiles)

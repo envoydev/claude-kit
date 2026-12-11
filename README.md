@@ -205,9 +205,11 @@ plan's edits from its `Baseline` revision, writes the expected files beside the 
 applied; with `--check` it writes nothing and compares the replay with the files already there.
 `.claude/kit/audit-scope.mjs` keeps, under `docs/superpowers/audits/state/`, each audited item's grade beside the
 hashes of its files: `scope` tells an audit which items to read, and `record` saves the grades once they are final.
+`.claude/kit/plan-time.mjs` writes the `## Time` section of a plan document or a run's ledger from the plan file, for the
+`solve-task` skill: `node .claude/kit/plan-time.mjs <plan.json> <document.md> [--change '<what>'] [--waited <stepId>]`.
 
 `npm test` runs the tests of the scripts under `bin/` - the sync, the check, the settings, the status and agent-reminders hooks, the plan
-prover and the audit scope - against throwaway kits and repos in temp folders. They use Node's own test runner, start no Claude session and
+prover, the plan-time script and the audit scope - against throwaway kits and repos in temp folders. They use Node's own test runner, start no Claude session and
 cost nothing.
 
 Requires Node 22.18 or newer (the sync script is TypeScript run by Node's type stripping); no dependencies.
