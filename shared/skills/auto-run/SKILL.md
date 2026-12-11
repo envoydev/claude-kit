@@ -117,7 +117,26 @@ not a stop. Its work is kept apart, so the user finds it in the morning, and the
 Work the request does not name is not done. It goes in a `## Optional` list in the close, each line
 `Recommended - <reason>` or `Not worth it - <reason>`.
 
-Tool permission prompts follow Claude Code's permission mode; this skill changes none.
+## The permission mode
+
+A prompt for a tool call stops an unattended run as surely as a question does, and this skill does not answer it. So
+before the first step, the run says in one line whether the session's permission mode will prompt (the user,
+2026-12-11).
+
+- Name the mode only from a harness note in the session, such as 'auto mode is active'. `permissions.defaultMode`
+  in the settings is only the mode a session starts in - a flag or a Shift+Tab press changes it - so with no note,
+  say the mode is not known.
+- `default` (manual) prompts on each call no allow rule covers. `acceptEdits` prompts on each command but common
+  file commands in the working directory, and on each path outside it. For either, and for a mode not known, say:
+  'Press Shift+Tab until the status bar shows auto mode before you leave: Claude Code's classifier then answers the
+  calls no allow rule covers. Where auto does not appear, add allow rules for the commands the run needs.'
+- `auto` rarely prompts, but it denies a call its classifier blocks, so a step can fail on a denial. `dontAsk`
+  denies each call that would prompt. `bypassPermissions` prompts only on an explicit ask rule. Say which one runs.
+- In `plan`, say: 'Press Shift+Tab to leave plan mode before you leave: a build cannot run in it.'
+- The run never changes the mode itself, and never writes `denyInsteadOfPrompting` or any other permission setting.
+  The mode is the user's check, as the `execution` rule's 'Blocked commands' says of a block.
+- A step a denial stopped goes on `Broke:` with the denied command, and its act under `Left for you`.
+- Where Claude Code is not the harness, say the harness's own word for whether calls will prompt.
 
 ## The close
 
