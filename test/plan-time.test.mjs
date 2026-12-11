@@ -879,3 +879,88 @@ test('isRetry: the document is ahead of the plan for every named step, and some 
     assert.equal(isRetry({ actions: start, steps: pending, states: new Map() }), false);
     assert.equal(isRetry({ actions: [], steps: pending, states: new Map([['T1', 'in progress']]) }), false);
 });
+
+// Output: after the action lines, the rows the flags changed, the Total row and the change line this call added.
+
+const outputLines = (result) => result.stdout.split('\n').filter((line) => line !== '');
+
+test('the output gives the row of each step the flags changed, in flag order, then the Total row, then the wrote line', (t) =>
+{
+    const { run } = makeClockProject(t, MIXED_PLAN);
+
+    const first = run('2026-12-11T14:00:00Z', '--done', 'T2', '--start', 'T3');
+    assert.equal(first.status, 0, first.stderr);
+    assert.deepEqual(outputLines(first), [
+        'plan-time: T2 done',
+        'plan-time: T3 started',
+        '| T2 Second | 20m | 45m | - | done |',
+        '| T3 Third | 10m | <1m | ≈17m | in progress |',
+        '| Total | 45m | 1h | ≈17m | 2/3 done |',
+        `plan-time: wrote the ## Time section of ${LEDGER} (3 steps)`,
+    ]);
+});
+
+test('a step named twice in one call prints its row once', (t) =>
+{
+    const { run } = makeClockProject(t);
+
+    const result = run('2026-12-11T14:00:00Z', '--start', 'T1', '--done', 'T1');
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(outputLines(result).filter((line) => line.startsWith('| T1 ')).length, 1, result.stdout);
+});
+
+test('a call with --change prints the line it added, and a call with no flags prints the Total row and no step row', (t) =>
+{
+    const { run } = makeClockProject(t);
+
+    const started = run('2026-12-11T14:00:00Z', '--start', 'T1', '--change', 'x');
+    assert.equal(started.status, 0, started.stderr);
+    assert.deepEqual(outputLines(started).slice(1), [
+        '| T1 First | 15m | <1m | ≈15m | in progress |',
+        '| Total | 45m | <1m | ≈45m | 0/3 done |',
+        '- 2026-12-11 14:00 x: total - → 45m',
+        `plan-time: wrote the ## Time section of ${LEDGER} (3 steps)`,
+    ]);
+
+    const plain = run('2026-12-11T14:05:00Z');
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.deepEqual(outputLines(plain), [
+        '| Total | 45m | 5m | ≈40m | 0/3 done |',
+        `plan-time: wrote the ## Time section of ${LEDGER} (3 steps)`,
+    ]);
+
+    const noted = run('2026-12-11T14:06:00Z', '--change', 'y');
+    assert.deepEqual(outputLines(noted).slice(0, 2), ['| Total | 45m | 6m | ≈39m | 0/3 done |', '- 2026-12-11 14:06 y: total 45m → 45m']);
+});
+
+test('a retry that drops its change line does not print it', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, (t) =>
+{
+    const { project, run } = makeClockProject(t);
+    const planFolder = path.join(project, '.alfred-mods', 'plans');
+    fs.chmodSync(planFolder, 0o555);
+    try { assert.equal(run('2026-12-11T14:00:00Z', '--start', 'T1', '--change', 're-est').status, 1); }
+    finally { fs.chmodSync(planFolder, 0o755); }
+
+    const retried = run('2026-12-11T14:01:00Z', '--start', 'T1', '--change', 're-est');
+
+    assert.equal(retried.status, 0, retried.stderr);
+    assert.ok(!retried.stdout.includes('re-est'), retried.stdout);
+    assert.ok(outputLines(retried).some((line) => line.startsWith('| T1 First |')), retried.stdout);
+});
+
+test('the output holds no line of the document outside the section', (t) =>
+{
+    const { documentFile, run } = makeClockProject(t);
+    fs.mkdirSync(path.dirname(documentFile), { recursive: true });
+    fs.writeFileSync(documentFile, '# Ledger\n\nProse line of the user.\n\n- foreign bullet\n\n### Task one\n\nBody of the task.\n');
+
+    const result = run('2026-12-11T14:00:00Z', '--start', 'T1', '--change', 'x');
+
+    assert.equal(result.status, 0, result.stderr);
+    for (const line of outputLines(result))
+        assert.ok(line.startsWith('plan-time: ') || line.startsWith('| T1 ') || line.startsWith('| Total ') || line.startsWith('- 2026-12-11 14:00 x: total '), line);
+    assert.ok(!result.stdout.includes('Prose line'));
+    assert.ok(!result.stdout.includes('foreign bullet'));
+    assert.ok(fs.readFileSync(documentFile, 'utf8').includes('foreign bullet'));
+});
