@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { applyTimeSection, formatMinutes, renderTimeSection } from '../bin/plan-time.mjs';
+import { applyTimeSection, formatMinutes, renderTimeSection, writeFileAtomic } from '../bin/plan-time.mjs';
 import { REAL_KIT, makeRepo, makeTempDir, runNode, writeFiles } from './support.mjs';
 
 const SCRIPT = path.join(REAL_KIT, 'bin', 'plan-time.mjs');
@@ -550,4 +550,202 @@ test('a line right after a note line is kept when the note is not the script\'s 
     const out = applyTimeSection(text, { steps: WORKED_EXAMPLE, now: NOW });
 
     assert.ok(out.includes('\n---\n\nA line stuck to the note.\n\nMore.\n'), out);
+});
+
+// Clock stamps: --start, --done and --skip set a step's state with the clock's time, and write the plan file.
+
+const CLOCK_PLAN = {
+    version: 1,
+    slug: 'plan',
+    title: 'Clock plan',
+    updatedAt: '2026-12-11T13:00:00Z',
+    steps: [
+        { id: 'T1', title: 'First', status: 'pending', estimateMin: 15 },
+        { id: 'T2', title: 'Second', status: 'pending', estimateMin: 20 },
+        { id: 'T3', title: 'Third', status: 'pending', estimateMin: 10 },
+    ],
+    changes: [{ at: '2026-12-11T12:00:00Z', kind: 'created', source: 'claude' }],
+    custom: { keep: ['me'] },
+};
+const MIXED_PLAN = {
+    ...CLOCK_PLAN,
+    steps: [
+        { id: 'T1', title: 'First', status: 'done', estimateMin: 15, startedAt: at('13:00'), doneAt: at('13:15') },
+        { id: 'T2', title: 'Second', status: 'in_progress', estimateMin: 20, startedAt: at('13:15') },
+        { id: 'T3', title: 'Third', status: 'pending', estimateMin: 10 },
+    ],
+};
+
+// A project with one plan file (the given object) and the command run in it; `at` is the fixed clock of each call.
+function makeClockProject(t, plan = CLOCK_PLAN)
+{
+    const project = makeTempDir(t, 'plan-time-clock');
+    writeFiles(project, { [PLAN]: plan });
+    const planFile = path.join(project, PLAN);
+    const documentFile = path.join(project, LEDGER);
+    const run = (clock, ...args) => runNode(SCRIPT, [PLAN, LEDGER, ...args, '--now', clock], { cwd: project });
+    const readPlan = () => JSON.parse(fs.readFileSync(planFile, 'utf8'));
+    const snapshot = () => [fs.readFileSync(planFile), fs.existsSync(documentFile) ? fs.readFileSync(documentFile) : null];
+    return { project, planFile, documentFile, run, readPlan, snapshot };
+}
+
+test('--start then --done stamp the clock time, set updatedAt, keep the other fields and key order, and write the table', (t) =>
+{
+    const { planFile, documentFile, run, readPlan } = makeClockProject(t);
+    const keys = Object.keys(CLOCK_PLAN);
+
+    const started = run('2026-12-11T14:00:00Z', '--start', 'T1');
+    assert.equal(started.status, 0, started.stderr);
+    let plan = readPlan();
+    assert.deepEqual(plan.steps[0], { id: 'T1', title: 'First', status: 'in_progress', estimateMin: 15, startedAt: '2026-12-11T14:00:00Z' });
+    assert.equal(plan.updatedAt, '2026-12-11T14:00:00Z');
+    assert.match(fs.readFileSync(documentFile, 'utf8'), /\| T1 First \| 15m \| <1m \| ≈15m \| in progress \|/);
+
+    const finished = run('2026-12-11T14:20:00Z', '--done', 'T1');
+    assert.equal(finished.status, 0, finished.stderr);
+    plan = readPlan();
+    assert.deepEqual(Object.keys(plan), keys);
+    assert.deepEqual(plan.steps[0], { id: 'T1', title: 'First', status: 'done', estimateMin: 15, startedAt: '2026-12-11T14:00:00Z', doneAt: '2026-12-11T14:20:00Z' });
+    assert.deepEqual(Object.keys(plan.steps[0]), ['id', 'title', 'status', 'estimateMin', 'startedAt', 'doneAt']);
+    assert.deepEqual(plan.steps.slice(1), CLOCK_PLAN.steps.slice(1));
+    assert.deepEqual(plan.changes, CLOCK_PLAN.changes);
+    assert.deepEqual(plan.custom, CLOCK_PLAN.custom);
+    assert.equal(plan.updatedAt, '2026-12-11T14:20:00Z');
+    assert.match(fs.readFileSync(documentFile, 'utf8'), /\| T1 First \| 15m \| 20m \| - \| done \|/);
+    assert.ok(fs.readFileSync(planFile, 'utf8').endsWith('\n'));
+});
+
+test('--done T1 --start T2 in one call applies both with one clock time, and --start T1 --done T1 is allowed', (t) =>
+{
+    const { run, readPlan } = makeClockProject(t, MIXED_PLAN);
+
+    const combined = run('2026-12-11T14:30:00Z', '--done', 'T2', '--start', 'T3');
+    assert.equal(combined.status, 0, combined.stderr);
+    const [, second, third] = readPlan().steps;
+    assert.deepEqual([second.status, second.doneAt, second.startedAt], ['done', '2026-12-11T14:30:00Z', at('13:15')]);
+    assert.deepEqual([third.status, third.startedAt, third.doneAt], ['in_progress', '2026-12-11T14:30:00Z', undefined]);
+
+    const whole = run('2026-12-11T14:40:00Z', '--done', 'T3');
+    assert.equal(whole.status, 0, whole.stderr);
+
+    const fresh = makeClockProject(t);
+    const both = fresh.run('2026-12-11T15:00:00Z', '--start', 'T1', '--done', 'T1');
+    assert.equal(both.status, 0, both.stderr);
+    assert.deepEqual(fresh.readPlan().steps[0], { id: 'T1', title: 'First', status: 'done', estimateMin: 15, startedAt: '2026-12-11T15:00:00Z', doneAt: '2026-12-11T15:00:00Z' });
+});
+
+test('--skip sets skipped and stamps nothing, and the skipped step leaves the totals', (t) =>
+{
+    const { documentFile, run, readPlan } = makeClockProject(t);
+
+    const result = run('2026-12-11T14:00:00Z', '--skip', 'T2');
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(readPlan().steps[1], { id: 'T2', title: 'Second', status: 'skipped', estimateMin: 20 });
+    assert.match(fs.readFileSync(documentFile, 'utf8'), /\| Total \| 25m \| - \| ≈25m \| 0\/2 done \|/);
+});
+
+test('a call with none of the flags writes nothing to the plan file', (t) =>
+{
+    const { planFile, run } = makeClockProject(t, MIXED_PLAN);
+    const before = fs.readFileSync(planFile);
+
+    const result = run('2026-12-11T14:00:00Z');
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(fs.readFileSync(planFile), before);
+});
+
+test('each refused flag leaves the plan file and the document byte-identical and prints no file content', (t) =>
+{
+    const { project, run, snapshot } = makeClockProject(t, MIXED_PLAN);
+    assert.equal(run('2026-12-11T14:00:00Z').status, 0);
+    const before = snapshot();
+
+    for (const [args, reason] of [
+        [['--start', 'T9'], /not a step of the plan/],
+        [['--done', 'T3'], /never started/],
+        [['--start', 'T2'], /already in progress/],
+        [['--start', 'T1'], /already done/],
+        [['--done', 'T1'], /already done/],
+        [['--done', 'T3', '--start', 'T3'], /never started/],
+        [['--start', 'T3', '--start', 'T3'], /twice|conflict/],
+        [['--skip', 'T3', '--start', 'T3'], /conflict|skipped/],
+        [['--start', 'T3', '--skip', 'T3'], /conflict/],
+        [['--skip', 'T1'], /already done/],
+        [['--done', 'T2', '--start', 'T9'], /not a step of the plan/],
+    ])
+    {
+        const result = run('2026-12-11T14:10:00Z', ...args);
+        assert.equal(result.status, 1, args.join(' '));
+        assert.match(result.stderr, reason, args.join(' '));
+        assert.deepEqual(snapshot(), before, args.join(' '));
+    }
+    assert.match(runNode(SCRIPT, [PLAN, LEDGER, '--start'], { cwd: project }).stderr, /needs a value/);
+    assert.deepEqual(snapshot(), before);
+});
+
+test('a plan file with a step id that holds a bar, whitespace, a backslash or a control character is refused', (t) =>
+{
+    for (const id of ['T|1', 'T 1', 'T\\1', 'T\u001b1', 'T\t1', 'T\u00a01', ''])
+    {
+        const plan = { ...CLOCK_PLAN, steps: [{ id, title: 'x', status: 'pending', estimateMin: 5 }] };
+        const { planFile, documentFile, run } = makeClockProject(t, plan);
+        const before = fs.readFileSync(planFile);
+
+        const result = run('2026-12-11T14:00:00Z');
+
+        assert.equal(result.status, 1, JSON.stringify(id));
+        assert.match(result.stderr, /step id/);
+        assert.deepEqual(fs.readFileSync(planFile), before);
+        assert.equal(fs.existsSync(documentFile), false);
+    }
+});
+
+test('no temp file is left in the plan folder after a write or a refusal, and a failed rename removes its temp file', (t) =>
+{
+    const { project, run } = makeClockProject(t);
+    const plans = path.join(project, '.alfred-mods/plans');
+
+    assert.equal(run('2026-12-11T14:00:00Z', '--start', 'T1').status, 0);
+    assert.deepEqual(fs.readdirSync(plans), ['plan.json']);
+    assert.equal(run('2026-12-11T14:01:00Z', '--start', 'T1').status, 1);
+    assert.deepEqual(fs.readdirSync(plans), ['plan.json']);
+
+    const folder = path.join(project, 'target');
+    fs.mkdirSync(path.join(folder, 'inner'), { recursive: true });
+    assert.throws(() => writeFileAtomic(folder, 'text'));
+    assert.deepEqual(fs.readdirSync(project).sort(), ['.alfred-mods', 'docs', 'target']);
+});
+
+test('the flags work only on a plan file under .alfred-mods/plans, never on a link', (t) =>
+{
+    const { project, planFile, run, snapshot } = makeClockProject(t);
+    writeFiles(project, { 'outside.json': CLOCK_PLAN, '.alfred-mods/other/p.json': CLOCK_PLAN });
+    const outside = fs.readFileSync(path.join(project, 'outside.json'));
+    fs.symlinkSync(planFile, path.join(project, '.alfred-mods/plans/link.json'));
+    const before = snapshot();
+    const call = (plan, ...args) => runNode(SCRIPT, [plan, LEDGER, ...args, '--now', '2026-12-11T14:00:00Z'], { cwd: project });
+
+    assert.equal(call('outside.json', '--start', 'T1').status, 1);
+    assert.equal(call('.alfred-mods/other/p.json', '--start', 'T1').status, 1);
+    const linked = call('.alfred-mods/plans/link.json', '--start', 'T1');
+    assert.equal(linked.status, 1);
+    assert.match(linked.stderr, /link/);
+
+    assert.deepEqual(fs.readFileSync(path.join(project, 'outside.json')), outside);
+    assert.deepEqual(snapshot(), before);
+    assert.ok(fs.lstatSync(path.join(project, '.alfred-mods/plans/link.json')).isSymbolicLink());
+});
+
+test('a hard-linked plan file is refused for the flags', (t) =>
+{
+    const { project, planFile, run, snapshot } = makeClockProject(t);
+    fs.linkSync(planFile, path.join(project, 'copy.json'));
+    const before = snapshot();
+
+    const result = run('2026-12-11T14:00:00Z', '--start', 'T1');
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /hard link/);
+    assert.deepEqual(snapshot(), before);
 });
