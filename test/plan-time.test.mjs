@@ -1,5 +1,6 @@
 // bin/plan-time.mjs - the `## Time` section the solve-task skill describes, written from a plan file's steps.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -16,6 +17,10 @@ const WORKED_EXAMPLE = [
     { id: 'T3', title: 'Update interceptor', status: 'in_progress', estimateMin: 15, startedAt: at('14:13') },
     { id: 'T4', title: 'E2E tests', status: 'pending', estimateMin: 10 },
 ];
+
+// An old section as an earlier run left it, written at 14:00 and with no closing rule.
+const OLD_AT = new Date('2026-12-11T14:00:00Z');
+const OLD_SECTION = renderTimeSection({ steps: WORKED_EXAMPLE, now: OLD_AT }).replace(/\n---$/, '');
 
 const render = (steps, extra = {}) => renderTimeSection({ steps, now: NOW, ...extra }).split('\n');
 
@@ -127,10 +132,10 @@ test('a re-run replaces the section, keeps the change lines and the waited marks
 
 test('a section with no closing rule is replaced up to the next heading', () =>
 {
-    const text = '# Plan\n\n## Time\n\nold table\n\n## Task 1\n\nBody.\n';
+    const text = `# Plan\n\n${OLD_SECTION}\n\n## Task 1\n\nBody.\n`;
     const out = applyTimeSection(text, { steps: WORKED_EXAMPLE, now: NOW });
 
-    assert.ok(!out.includes('old table'));
+    assert.ok(!out.includes('14:00'));
     assert.match(out, /\n---\n\n## Task 1\n\nBody\.\n$/);
 });
 
@@ -225,19 +230,19 @@ test('the command writes the document when run through a symlinked folder', (t) 
 
 test('a section with no closing rule stops at a # heading and keeps the bullets after it', () =>
 {
-    const out = applyTimeSection('## Time\n\nold\n\n# SDD ledger\n\n- 16:06 started\n- T1 done\n', { steps: WORKED_EXAMPLE, now: NOW });
+    const out = applyTimeSection(`${OLD_SECTION}\n\n# SDD ledger\n\n- 16:06 started\n- T1 done\n`, { steps: WORKED_EXAMPLE, now: NOW });
 
     assert.ok(out.endsWith('\n---\n\n# SDD ledger\n\n- 16:06 started\n- T1 done\n'), out);
-    assert.ok(!out.includes('old'));
+    assert.ok(!out.includes('14:00'));
     assert.ok(!out.split('## Time')[1].split('---')[0].includes('16:06 started'));
 });
 
 test('a section with no closing rule stops at a ### heading before a later rule', () =>
 {
-    const out = applyTimeSection('## Time\n\nold\n\n### Task 1\n\n- step a\n\n---\n\n### Task 2\n', { steps: WORKED_EXAMPLE, now: NOW });
+    const out = applyTimeSection(`${OLD_SECTION}\n\n### Task 1\n\n- step a\n\n---\n\n### Task 2\n`, { steps: WORKED_EXAMPLE, now: NOW });
 
     assert.ok(out.includes('\n---\n\n### Task 1\n\n- step a\n\n---\n\n### Task 2\n'), out);
-    assert.ok(!out.includes('old'));
+    assert.ok(!out.includes('14:00'));
 });
 
 test('only a dated change line with a total is kept from the old section', () =>
@@ -285,4 +290,60 @@ test('a ratio under 0.1 keeps its first significant digit, as the Plan tab does'
     ];
 
     assert.ok(render(steps).some((line) => line.startsWith('Ratio ×0.05 from 2 done steps.')));
+});
+
+// The second fix pass.
+
+test('a fence closes only on a bare fence of the same character that is at least as long', () =>
+{
+    const info = applyTimeSection('# P\n\n```\n```js\n## Time\n```\n\n## Task 1\n', { steps: WORKED_EXAMPLE, now: NOW });
+    assert.ok(info.startsWith('# P\n\n```\n```js\n## Time\n```\n\n## Time\n\n| Step'), info);
+
+    const longer = applyTimeSection('# P\n\n````\n```\n## Time\n````\n\n## Task 1\n', { steps: WORKED_EXAMPLE, now: NOW });
+    assert.ok(longer.startsWith('# P\n\n````\n```\n## Time\n````\n\n## Time\n\n| Step'), longer);
+
+    const other = applyTimeSection('# P\n\n~~~\n```\n## Time\n~~~\n\n## Task 1\n', { steps: WORKED_EXAMPLE, now: NOW });
+    assert.ok(other.startsWith('# P\n\n~~~\n```\n## Time\n~~~\n\n## Time\n\n| Step'), other);
+});
+
+test('importing the module when argv[1] is not a file does not throw', () =>
+{
+    const result = spawnSync(process.execPath, ['-e', `import(${JSON.stringify(SCRIPT)}).then(() => console.log('imported'))`, 'no-such-file'], { encoding: 'utf8' });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /imported/);
+});
+
+test('an unclosed section ends at its first line that is not the script\'s own, so prose and bullets after it stay', () =>
+{
+    const text = `# Ledger\n\n${OLD_SECTION}\n\nSome prose.\n\n- an ordinary bullet\n\n### Task 1\n\nBody.\n`;
+    const dropped = [];
+    const out = applyTimeSection(text, { steps: WORKED_EXAMPLE, now: NOW, onDrop: (line) => dropped.push(line) });
+
+    assert.ok(out.endsWith('\n---\n\nSome prose.\n\n- an ordinary bullet\n\n### Task 1\n\nBody.\n'), out);
+    assert.ok(!out.includes('14:00'));
+    assert.deepEqual(dropped, []);
+});
+
+test('an unclosed section at the end of the document keeps the final newline', () =>
+{
+    const out = applyTimeSection(`# Ledger\n\n${OLD_SECTION}\n`, { steps: WORKED_EXAMPLE, now: NOW });
+
+    assert.ok(out.endsWith('\n---\n'), out);
+    assert.equal(out.match(/^## Time$/gm).length, 1);
+});
+
+test('a line dropped from inside a closed section goes to onDrop, and the command prints it on stderr', (t) =>
+{
+    const dropped = [];
+    const text = '# L\n\n## Time\n\nA note of the user.\n\n| Step | Estimate |\n\n---\n';
+    const out = applyTimeSection(text, { steps: WORKED_EXAMPLE, now: NOW, onDrop: (line) => dropped.push(line) });
+    assert.deepEqual(dropped, ['A note of the user.']);
+    assert.ok(!out.includes('A note of the user.'));
+
+    const dir = makeTempDir(t, 'plan-time-drop');
+    writeFiles(dir, { 'plan.json': { version: 1, steps: WORKED_EXAMPLE }, 'doc.md': text });
+    const result = runNode(SCRIPT, [path.join(dir, 'plan.json'), path.join(dir, 'doc.md'), '--now', '2026-12-11T14:22:00Z']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /A note of the user\./);
 });
