@@ -51,8 +51,9 @@ Node's type stripping, and no TypeScript is installed here, so it is type-checke
   when the last reply went over (the user, 2026-11-22: one hook per job; 2026-11-25: the list). The sync tells a kit
   hook from a repo's own by the `.claude/kit/` path in its command, so a repo's hooks are kept and a hook deleted from
   the base is removed everywhere. Another hook waits for a rule that is seen to fail.
-- **A merge only adds.** Deleting a plugin or an MCP server from the shared list leaves it switched on in every repo;
-  it is taken out by naming it in `shared/retired.json`.
+- **A merge only adds.** Deleting a plugin, an allow rule or an MCP server from the shared list leaves it in every repo;
+  it is taken out by naming it in `shared/retired.json` (`plugins`, `allowRules`, `mcpServers`). The allow list sits
+  beside the deny list in `shared/settings.base.json`.
 - **Enabling a plugin does not install it.** After a plugin joins `settings.base.json`, run
   `claude plugin install <id> --scope project` in each repo; after one is retired,
   `claude plugin uninstall <id> --scope project`.

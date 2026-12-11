@@ -91,11 +91,12 @@ function mergeSettings(current: Settings, base: Settings, retiredAllow: readonly
     const deny = [...(base.permissions?.deny ?? [])];
     for (const rule of current.permissions?.deny ?? []) if (!deny.includes(rule)) deny.push(rule);
     out.permissions = { ...current.permissions, deny };
-    // The allow list joins the same way; a rule retired.json names is dropped, and no empty list is added to a repo without one.
+    // The allow list joins the same way; a rule retired.json names is dropped, and no empty list is written, and a retirement that empties it removes the key.
     const allow = [...(base.permissions?.allow ?? [])];
     for (const rule of current.permissions?.allow ?? []) if (!allow.includes(rule)) allow.push(rule);
     const kept = allow.filter((rule) => !retiredAllow.includes(rule));
-    if (kept.length || current.permissions?.allow) out.permissions.allow = kept;
+    if (kept.length) out.permissions.allow = kept;
+    else delete out.permissions.allow;
     out.enabledPlugins = { ...current.enabledPlugins, ...base.enabledPlugins };
     for (const [key, value] of Object.entries(base))
         if (key !== 'permissions' && key !== 'enabledPlugins' && key !== 'hooks') out[key] = value;

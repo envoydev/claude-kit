@@ -439,3 +439,14 @@ test("a retired allow rule is removed from the repo's settings and its own rule 
 
     assert.deepEqual(readJson(path.join(repo, '.claude/settings.json')).permissions.allow, ['Bash(kit a)', 'Bash(own)']);
 });
+
+test('a retirement that empties the allow list leaves no allow key', (t) =>
+{
+    const kit = makeKit(t, SHARED);
+    const repo = makeRepo(t, { ...REPO_VARS, '.claude/settings.json': { permissions: { allow: ['Bash(old)'] } } });
+    fs.writeFileSync(path.join(kit, 'shared', 'retired.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(kit, 'shared', 'retired.json'), 'utf8')), allowRules: ['Bash(old)'] }));
+
+    sync(kit, repo);
+
+    assert.equal('allow' in readJson(path.join(repo, '.claude/settings.json')).permissions, false);
+});

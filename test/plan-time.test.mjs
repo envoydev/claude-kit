@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { applyTimeSection, formatMinutes, renderTimeSection } from '../bin/plan-time.mjs';
-import { REAL_KIT, makeTempDir, runNode, writeFiles } from './support.mjs';
+import { REAL_KIT, makeRepo, makeTempDir, runNode, writeFiles } from './support.mjs';
 
 const SCRIPT = path.join(REAL_KIT, 'bin', 'plan-time.mjs');
 const NOW = new Date('2026-12-11T14:22:00Z');
@@ -175,13 +175,13 @@ test('the command creates a document that does not exist, and a second run with 
     const plan = path.join(dir, 'plan.json');
     const document = path.join(dir, 'sub', 'progress.md');
 
-    const first = runNode(SCRIPT, [plan, document, '--now', '2026-12-11T14:22:00Z']);
+    const first = runNode(SCRIPT, [plan, document, '--now', '2026-12-11T14:22:00Z'], { cwd: dir });
     assert.equal(first.status, 0, first.stderr);
     const created = fs.readFileSync(document, 'utf8');
     assert.ok(created.startsWith('## Time\n'));
     assert.match(created, /\| Total \| 1h \| 54m \| ≈23m \| 2\/4 done \|/);
 
-    const second = runNode(SCRIPT, [plan, document, '--now', '2026-12-11T14:40:00Z', '--waited', 'T2', '--change', 'T4 dropped']);
+    const second = runNode(SCRIPT, [plan, document, '--now', '2026-12-11T14:40:00Z', '--waited', 'T2', '--change', 'T4 dropped'], { cwd: dir });
     assert.equal(second.status, 0, second.stderr);
     const updated = fs.readFileSync(document, 'utf8');
     assert.match(updated, /Updated 2026-12-11 14:40\./);
@@ -204,7 +204,7 @@ test('the command fails with the reason on a missing plan file, an unknown optio
         [[plan], /usage/],
     ])
     {
-        const result = runNode(SCRIPT, args);
+        const result = runNode(SCRIPT, args, { cwd: dir });
         assert.equal(result.status, 1, args.join(' '));
         assert.match(result.stderr, reason);
     }
@@ -222,7 +222,7 @@ test('the command writes the document when run through a symlinked folder', (t) 
     fs.symlinkSync(path.join(dir, 'real'), path.join(dir, 'link'));
     const document = path.join(dir, 'out.md');
 
-    const result = runNode(path.join(dir, 'link', 'kit', 'plan-time.mjs'), [path.join(dir, 'link', 'plan.json'), document, '--now', '2026-12-11T14:22:00Z']);
+    const result = runNode(path.join(dir, 'link', 'kit', 'plan-time.mjs'), [path.join(dir, 'link', 'plan.json'), document, '--now', '2026-12-11T14:22:00Z'], { cwd: dir });
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(fs.readFileSync(document, 'utf8'), /\| Total \| 1h \| 54m \|/);
@@ -247,7 +247,7 @@ test('a section with no closing rule stops at a ### heading before a later rule'
 
 test('only a dated change line with a total is kept from the old section', () =>
 {
-    const old = '## Time\n\nold\n\n- 2026-12-11 14:05 T4 re-estimated: total 1h 5m → 1h\n- a note of the user\'s\n\n---\n';
+    const old = '## Time\n\n- a note of the user\'s\n- 2026-12-11 14:05 T4 re-estimated: total 1h 5m → 1h\n\n---\n';
     const out = applyTimeSection(old, { steps: WORKED_EXAMPLE, now: NOW });
 
     assert.ok(out.includes('- 2026-12-11 14:05 T4 re-estimated: total 1h 5m → 1h\n'));
@@ -336,14 +336,131 @@ test('an unclosed section at the end of the document keeps the final newline', (
 test('a line dropped from inside a closed section goes to onDrop, and the command prints it on stderr', (t) =>
 {
     const dropped = [];
-    const text = '# L\n\n## Time\n\nA note of the user.\n\n| Step | Estimate |\n\n---\n';
+    const text = '# L\n\n## Time\n\nA note of the user.\n\n| a | b | c | d | e |\n\n---\n';
     const out = applyTimeSection(text, { steps: WORKED_EXAMPLE, now: NOW, onDrop: (line) => dropped.push(line) });
     assert.deepEqual(dropped, ['A note of the user.']);
     assert.ok(!out.includes('A note of the user.'));
 
     const dir = makeTempDir(t, 'plan-time-drop');
     writeFiles(dir, { 'plan.json': { version: 1, steps: WORKED_EXAMPLE }, 'doc.md': text });
-    const result = runNode(SCRIPT, [path.join(dir, 'plan.json'), path.join(dir, 'doc.md'), '--now', '2026-12-11T14:22:00Z']);
+    const result = runNode(SCRIPT, [path.join(dir, 'plan.json'), path.join(dir, 'doc.md'), '--now', '2026-12-11T14:22:00Z'], { cwd: dir });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stderr, /A note of the user\./);
+});
+
+// The third fix pass: the script is allowed without a prompt, so its arguments are a boundary.
+
+// A project folder with a plan file, an outside folder beside it, and the command run inside the project.
+function makeProject(t)
+{
+    const base = makeTempDir(t, 'plan-time-guard');
+    writeFiles(base, { 'proj/plan.json': { version: 1, steps: WORKED_EXAMPLE }, 'proj/.env': 'SECRET=abc123\n', 'proj/secret.json': 'SECRET=abc123\n' });
+    const project = path.join(base, 'proj');
+    const run = (args) => runNode(SCRIPT, [...args, '--now', '2026-12-11T14:22:00Z'], { cwd: project });
+    return { base, project, run };
+}
+
+function assertRefused(result, reason)
+{
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, reason);
+    assert.ok(!(result.stdout + result.stderr).includes('abc123'), 'content leaked');
+}
+
+test('a plan file that is not .json, or not valid JSON, is refused and none of its content is printed', (t) =>
+{
+    const { project, run } = makeProject(t);
+
+    assertRefused(run(['.env', 'out.md']), /plan file must be a \.json file/);
+    assertRefused(run(['secret.json', 'out.md']), /not valid JSON/);
+    assert.equal(fs.existsSync(path.join(project, 'out.md')), false);
+});
+
+test('a document that is not .md, or lies outside the project, is refused and nothing is written or made', (t) =>
+{
+    const { base, project, run } = makeProject(t);
+
+    assertRefused(run(['plan.json', 'notes.txt']), /document must be a \.md file/);
+    assertRefused(run(['plan.json', '../out/deep/new.md']), /outside the project/);
+    assertRefused(run(['plan.json', 'sub/../../out/new.md']), /outside the project/);
+    assertRefused(run(['plan.json', path.join(base, 'abs.md')]), /outside the project/);
+    assertRefused(run(['../outside.json', 'out.md']), /outside the project/);
+    for (const name of ['out', 'abs.md', 'notes.txt']) assert.equal(fs.existsSync(path.join(base, name)), false, name);
+    assert.equal(fs.existsSync(path.join(project, 'notes.txt')), false);
+});
+
+test('a symlinked folder that points out of the project cannot carry a write', (t) =>
+{
+    const { base, project, run } = makeProject(t);
+    fs.mkdirSync(path.join(base, 'outside'));
+    fs.symlinkSync(path.join(base, 'outside'), path.join(project, 'link'));
+
+    assertRefused(run(['plan.json', 'link/new.md']), /outside the project/);
+    assertRefused(run(['plan.json', 'link/deeper/new.md']), /outside the project/);
+    assert.deepEqual(fs.readdirSync(path.join(base, 'outside')), []);
+});
+
+test('anything under .claude or .git is refused, whatever its name', (t) =>
+{
+    const { project, run } = makeProject(t);
+    writeFiles(project, { '.claude/settings.json': '{}\n', '.claude/p.json': { version: 1, steps: WORKED_EXAMPLE } });
+
+    assertRefused(run(['plan.json', '.claude/settings.json']), /document must be a \.md file/);
+    assertRefused(run(['plan.json', '.claude/notes.md']), /\.claude or \.git/);
+    assertRefused(run(['plan.json', '.git/notes.md']), /\.claude or \.git/);
+    assertRefused(run(['.claude/p.json', 'out.md']), /\.claude or \.git/);
+    assert.equal(fs.readFileSync(path.join(project, '.claude/settings.json'), 'utf8'), '{}\n');
+    assert.equal(fs.existsSync(path.join(project, '.git')), false);
+});
+
+test('the project root is the git top-level of the working folder', (t) =>
+{
+    const repo = makeRepo(t, { 'sub/keep.txt': 'x', 'plan.json': { version: 1, steps: WORKED_EXAMPLE } });
+    const sub = path.join(repo, 'sub');
+
+    const inside = runNode(SCRIPT, ['../plan.json', '../docs/ledger.md', '--now', '2026-12-11T14:22:00Z'], { cwd: sub });
+    assert.equal(inside.status, 0, inside.stderr);
+    assert.ok(fs.existsSync(path.join(repo, 'docs', 'ledger.md')));
+
+    const outside = runNode(SCRIPT, ['../plan.json', '../../escape.md'], { cwd: sub });
+    assert.equal(outside.status, 1);
+    assert.match(outside.stderr, /outside the project/);
+});
+
+test('a rule after an unclosed section closes it only when a line of the script\'s own comes right before it', () =>
+{
+    const text = `# Ledger\n\n${OLD_SECTION}\n\nUser prose.\n\n---\n\n### Task 1\n`;
+    const dropped = [];
+    const out = applyTimeSection(text, { steps: WORKED_EXAMPLE, now: NOW, onDrop: (line) => dropped.push(line) });
+
+    assert.ok(out.endsWith('\n---\n\nUser prose.\n\n---\n\n### Task 1\n'), out);
+    assert.ok(!out.includes('14:00'));
+    assert.deepEqual(dropped, []);
+});
+
+test('the second line of a hand-wrapped note is the section\'s own', () =>
+{
+    const wrapped = OLD_SECTION.replace('shows working time. Updated 2026-12-11 14:00.', 'shows working\ntime. Updated 2026-12-11 14:00.');
+    assert.notEqual(wrapped, OLD_SECTION);
+    const out = applyTimeSection(`# Ledger\n\n${wrapped}\n\nProse.\n`, { steps: WORKED_EXAMPLE, now: NOW });
+
+    assert.ok(!out.includes('time. Updated 2026-12-11 14:00.'), out);
+    assert.ok(out.endsWith('\n---\n\nProse.\n'), out);
+});
+
+test('a table of the user\'s own in a closed section is dropped out loud, not counted as the script\'s', () =>
+{
+    const dropped = [];
+    const text = `# L\n\n${OLD_SECTION.replace('## Time\n\n', '## Time\n\n| Name | Value |\n| x | y |\n\n')}\n\n---\n`;
+    const out = applyTimeSection(text, { steps: WORKED_EXAMPLE, now: NOW, onDrop: (line) => dropped.push(line) });
+
+    assert.deepEqual(dropped, ['| Name | Value |', '| x | y |']);
+    assert.ok(!out.includes('| Name | Value |'));
+});
+
+test('a line that starts with inline code does not open a fence', () =>
+{
+    const out = applyTimeSection('# P\n\n```x``` is inline code.\n\n## Task 1\n', { steps: WORKED_EXAMPLE, now: NOW });
+
+    assert.ok(out.startsWith('# P\n\n```x``` is inline code.\n\n## Time\n\n| Step'), out);
 });
