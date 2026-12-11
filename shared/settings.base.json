@@ -1,5 +1,8 @@
 {
   "permissions": {
+    "allow": [
+      "Bash(node .claude/kit/plan-time.mjs *)"
+    ],
     "deny": [
       "Read(.env)",
       "Read(.env.*)",
