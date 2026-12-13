@@ -1,11 +1,13 @@
 {
-  "auto_run": "on",
-  "plan_model": "opus",
-  "review_model": "opus",
-  "auto_approve": "on",
-  "audit_model": "opus",
-  "implement_model": "sonnet",
-  "search_model": "haiku",
-  "pass_score": 90,
-  "scoring": "on"
+  "autoRun": "on",
+  "planModel": "opus",
+  "reviewModel": "opus",
+  "auditModel": "opus",
+  "implementModel": "sonnet",
+  "searchModel": "haiku",
+  "passScore": 90,
+  "scoring": "on",
+  "scoringEnd": "rounds",
+  "scoringRounds": 3,
+  "scoringStall": 3
 }
