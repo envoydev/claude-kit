@@ -21,8 +21,8 @@ It is maintainer tooling: nothing here ships to the people who install the plugi
 
 A shared file ending in `.tmpl` is a template: it lands without the suffix, each `{{key}}` filled from the repo's own
 `.claude/kit/repo.json` (a string, or an array of lines). That is how `solve-task` and `execution.md` stay one flow
-while each repo names its own checks, commit rule and sibling scope, and how `project-structure` keeps one code shape
-- an entry that only wires, a folder per feature, pure logic, one effects file, constants and types in files of their
+while each repo names its own checks, commit rule and sibling scope, and how `project-structure` keeps one code shape -
+an entry that only wires, a folder per feature, pure logic, one effects file, constants and types in files of their
 own - while each repo's `structure_map` says where that shape lands in its folders and `structure_paths` which files
 attach the rule that loads it. A key that neither the repo nor
 `shared/defaults.json` defines stops its sync before anything is written. The lock holds the filled file's hash, so a local edit fails `kit:check` as any other does.

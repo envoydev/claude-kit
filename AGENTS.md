@@ -66,10 +66,10 @@ Node's type stripping, and no TypeScript is installed here, so it is type-checke
 - **Rules load at session start; a skill or an agent is picked up live.** After a sync that adds a rule, restart the
   session to see it here. A synced skill or agent needs no restart unless `.claude/skills/` or `.claude/agents/` did
   not exist when the session started; when one does not appear, restart (read 2026-11-17,
-  https://code.claude.com/docs/en/skills and https://code.claude.com/docs/en/sub-agents).
+  <https://code.claude.com/docs/en/skills> and <https://code.claude.com/docs/en/sub-agents>).
 - **`AGENTS.md` is the instruction file in all four repos, at the root.** Never add a `CLAUDE.md`, `.claude/CLAUDE.md`
   or `CLAUDE.local.md` beside it: Claude Code then stops reading `AGENTS.md` without a word (checked 2026-11-15,
-  Claude Code 2.1.325, https://code.claude.com/docs/en/memory). `kit:check` fails when one appears.
+  Claude Code 2.1.325, <https://code.claude.com/docs/en/memory>). `kit:check` fails when one appears.
 
 ## Working in this repo
 
