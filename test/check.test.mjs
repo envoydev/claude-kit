@@ -36,7 +36,7 @@ test('passes on a repo exactly as the sync left it, and says how many files it c
 test("passes with the kit's own settings file in the repo, which is no managed file", (t) =>
 {
     const repo = makeSyncedRepo(t);
-    writeFiles(repo, { '.claude/kit/settings.json': { plan_model: 'fable' } });
+    writeFiles(repo, { '.claude/kit/settings.json': { planModel: 'fable' } });
 
     const result = check(repo);
 

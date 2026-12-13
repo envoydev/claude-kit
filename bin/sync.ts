@@ -9,15 +9,21 @@
 //   - <repo>/.claude/kit/lock.json (the kit commit and a sha256 per managed file) and check.mjs, which the
 //     repo runs (npm run kit:check) to fail on a local edit of a managed file;
 //   - <repo>/.claude/kit/settings.mjs, kit-settings.mjs, constants.mjs and status-hook.mjs: the pass score, the five role
-//     models and the three switches the repo's .claude/kit/settings.json carries, printed and saved
+//     models, the two switches and the three scoring-loop keys (scoringEnd, scoringRounds, scoringStall) the repo's
+//     .claude/kit/settings.json carries, printed and saved
 //     for the skills that read them and added to every request by the UserPromptSubmit hook;
 //   - <repo>/.claude/kit/plan-time.mjs and plan-time-retry.mjs: write the `## Time` section of a plan document or ledger
 //     from the plan file, for the solve-task skill (the first imports the second, so they ship together);
+//   - <repo>/.claude/kit/scoring-next.mjs and scoring-decide.mjs: tell the refining-plans loop what to do after a saved
+//     round - revise, pass, pass-with-fixes or stopped - from the draft's scores file and the scoring settings (the first
+//     imports the second, so they ship together);
 //   - <repo>/.claude/kit/agent-reminders.mjs and reply-budget.mjs: the second UserPromptSubmit hook, which sends the
 //     reminder line of each rule in its list (communication, then cleanup) and a note on the communication line when
 //     the last reply went over;
-//   - <repo>/.claude/kit/settings.json completed: every one of the nine names it lacks is added, from the defaults and the
-//     repo's agent files, with an empty environment; the values it holds stay;
+//   - <repo>/.claude/kit/settings.json completed: every one of the eleven names it lacks is added, from the defaults and the
+//     repo's agent files, with an empty environment; the values it holds stay. An old snake_case name (LEGACY_NAMES
+//     in constants.mjs) is renamed to its camelCase name in place, keeping its value and its place, and the retired
+//     key (RETIRED_SETTINGS there) is removed; each is named, under --check too;
 //   - shared/settings.base.json merged into <repo>/.claude/settings.json: the deny and allow lists joined (the
 //     base entries first, then the repo's own), the base plugins switched on beside the repo's own, the kit's hooks added after the repo's own for each event, every
 //     other key the base carries taken from it and the rest the repo's;
@@ -149,6 +155,8 @@ const KIT_FILES: readonly (readonly [shipped: string, source: string])[] = [
     ['audit-items.mjs', 'audit-items.mjs'],
     ['plan-time.mjs', 'plan-time.mjs'],
     ['plan-time-retry.mjs', 'plan-time-retry.mjs'],
+    ['scoring-next.mjs', 'scoring-next.mjs'],
+    ['scoring-decide.mjs', 'scoring-decide.mjs'],
     ['README.md', 'kit-readme.md'],
 ];
 
@@ -231,16 +239,20 @@ function without<T>(record: Readonly<Record<string, T>>, names: readonly string[
     return Object.fromEntries(Object.entries(record).filter(([name]) => !names.includes(name)));
 }
 
-// The repo's .claude/kit/settings.json holds all nine settings (the owner's ruling, 2026-11-21): a name it lacks is added with
+// The repo's .claude/kit/settings.json holds all eleven settings (the owner's ruling, 2026-11-21): a name it lacks is added with
 // the value the defaults and the repo's agent files give it. No KIT_* variable is read, so a maintainer's never
-// lands in a committed file. A file that does not parse is kept and named; the values a repo's own file holds are never changed.
+// lands in a committed file. An old name is renamed to its new one in place and the retired key is removed
+// (the user's rulings, 2026-12-13), each reported, under --check too. A file that does not parse is kept and named; the
+// values a repo's own file holds are never changed.
 function syncKitSettings(repo: string, check: boolean, notes: string[]): void
 {
     const rel = '.claude/kit/settings.json';
     const existed = fs.existsSync(path.join(repo, rel));
     const result = completeKitSettings(repo, { check });
-    if (!result.ok) notes.push(`kept ${result.error}`);
-    else if (result.changed) notes.push(`${existed ? 'update' : 'add'} ${rel}`);
+    if (!result.ok) { notes.push(`kept ${result.error}`); return; }
+    for (const [oldName, newName] of result.renamed) notes.push(`rename ${oldName} -> ${newName} in ${rel}`);
+    for (const name of result.removed) notes.push(`remove ${name} from ${rel}`);
+    if (result.added.length > 0) notes.push(`${existed ? 'update' : 'add'} ${rel}`);
 }
 
 function syncRepo(repo: string, check: boolean, kit: string): string[]

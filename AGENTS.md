@@ -92,8 +92,8 @@ from `.claude/rules/`:
 
 - `shared/rules/execution.md.tmpl` - one agent or several, the short plan, the check tiers and the close.
 - `shared/rules/refining-plans.md` - a spec or plan is graded before the user is asked to review it.
-- `shared/rules/plan-approval.md` - `auto_approve` decides who approves a draft: the run or the user.
-- `shared/rules/auto-run.md` - when the `auto-run` skill loads: the user is away, or `auto_run=on`.
+- `shared/rules/plan-approval.md` - `autoRun` decides who approves a draft: the run or the user.
+- `shared/rules/auto-run.md` - when the `auto-run` skill loads: the user is away, or `autoRun=on`.
 - `shared/rules/superpowers-location.md` - what the superpowers skills write goes under `docs/superpowers/`.
 - `shared/rules/commits.md` - the Commits line above.
 - `shared/rules/communication.md` - how replies read and how the user is asked.

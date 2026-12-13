@@ -6,47 +6,47 @@ import { test } from 'node:test';
 import { DEFAULT_FILE, KIT_FILE, assertSavedInFile, makeHookRepo, promptInput, readKitFile, runHook } from './support.mjs';
 
 const MODEL_VARIABLES = ['KIT_PLAN_MODEL', 'KIT_AUDIT_MODEL', 'KIT_REVIEW_MODEL', 'KIT_IMPLEMENT_MODEL', 'KIT_SEARCH_MODEL'];
-const LABELS = { plan_model: 'plan', audit_model: 'audit', review_model: 'review', implement_model: 'implement', search_model: 'search' };
+const LABELS = { planModel: 'plan', auditModel: 'audit', reviewModel: 'review', implementModel: 'implement', searchModel: 'search' };
 const otherModel = (model) => (model === 'sonnet' ? 'opus' : 'sonnet');
 const contextOf = (output) => output.hookSpecificOutput.additionalContext;
 const showable = (prompt) => prompt.replaceAll('\n', '\\n').replaceAll('\t', '\\t');
 
 // Each request is sent against variables that name another model for every role, so the line shows the saved word won.
 for (const [prompt, saved] of [
-    ['plan model fable', { plan_model: 'fable' }],
-    ['plan model and scoring models fable', { plan_model: 'fable', review_model: 'fable' }],
-    ['Plan model: opus', { plan_model: 'opus' }],
-    ['set the review model to sonnet', { review_model: 'sonnet' }],
-    ['Please use the implement model haiku', { implement_model: 'haiku' }],
-    ['Please, use the implement model haiku.', { implement_model: 'haiku' }],
-    ['plan, review and implement models = opus', { plan_model: 'opus', review_model: 'opus', implement_model: 'opus' }],
-    ['search model is sonnet.', { search_model: 'sonnet' }],
-    ['grader model fable', { review_model: 'fable' }],
-    ['editor model on haiku', { implement_model: 'haiku' }],
-    ['scoring model fable', { review_model: 'fable' }],
-    ['audit with fable', { audit_model: 'fable' }],
-    ['plan with fable', { plan_model: 'fable' }],
-    ['audit model opus', { audit_model: 'opus' }],
-    ['set the audit model to opus', { audit_model: 'opus' }],
-    ['plan and audit models fable', { plan_model: 'fable', audit_model: 'fable' }],
-    ['edit with haiku, then report', { implement_model: 'haiku' }],
-    ['Review with opus', { review_model: 'opus' }],
-    ['plan model opus, review model sonnet', { plan_model: 'opus' }],
-    ['PLAN   MODEL    FABLE', { plan_model: 'fable' }],
-    ['plan\tmodel fable', { plan_model: 'fable' }],
-    ['plan model fable\nand then fix the lint', { plan_model: 'fable' }],
-    ['plan model fable please', { plan_model: 'fable' }],
-    ['plan model fable. Then fix the lint', { plan_model: 'fable' }],
-    ['  plan model fable   ', { plan_model: 'fable' }],
-    ['plan model fable for good', { plan_model: 'fable' }],
-    ['plan model fable for good.', { plan_model: 'fable' }],
-    ['plan model and scoring models opus always', { plan_model: 'opus', review_model: 'opus' }],
-    ['Plan model: fable, from now on', { plan_model: 'fable' }],
-    ['edit with haiku by default', { implement_model: 'haiku' }],
-    ['set the search model to sonnet permanently.', { search_model: 'sonnet' }],
-    ['review model opus for every session', { review_model: 'opus' }],
-    ['use the plan model haiku in all sessions', { plan_model: 'haiku' }],
-    ['plan model fable for all sessions', { plan_model: 'fable' }],
+    ['plan model fable', { planModel: 'fable' }],
+    ['plan model and scoring models fable', { planModel: 'fable', reviewModel: 'fable' }],
+    ['Plan model: opus', { planModel: 'opus' }],
+    ['set the review model to sonnet', { reviewModel: 'sonnet' }],
+    ['Please use the implement model haiku', { implementModel: 'haiku' }],
+    ['Please, use the implement model haiku.', { implementModel: 'haiku' }],
+    ['plan, review and implement models = opus', { planModel: 'opus', reviewModel: 'opus', implementModel: 'opus' }],
+    ['search model is sonnet.', { searchModel: 'sonnet' }],
+    ['grader model fable', { reviewModel: 'fable' }],
+    ['editor model on haiku', { implementModel: 'haiku' }],
+    ['scoring model fable', { reviewModel: 'fable' }],
+    ['audit with fable', { auditModel: 'fable' }],
+    ['plan with fable', { planModel: 'fable' }],
+    ['audit model opus', { auditModel: 'opus' }],
+    ['set the audit model to opus', { auditModel: 'opus' }],
+    ['plan and audit models fable', { planModel: 'fable', auditModel: 'fable' }],
+    ['edit with haiku, then report', { implementModel: 'haiku' }],
+    ['Review with opus', { reviewModel: 'opus' }],
+    ['plan model opus, review model sonnet', { planModel: 'opus' }],
+    ['PLAN   MODEL    FABLE', { planModel: 'fable' }],
+    ['plan\tmodel fable', { planModel: 'fable' }],
+    ['plan model fable\nand then fix the lint', { planModel: 'fable' }],
+    ['plan model fable please', { planModel: 'fable' }],
+    ['plan model fable. Then fix the lint', { planModel: 'fable' }],
+    ['  plan model fable   ', { planModel: 'fable' }],
+    ['plan model fable for good', { planModel: 'fable' }],
+    ['plan model fable for good.', { planModel: 'fable' }],
+    ['plan model and scoring models opus always', { planModel: 'opus', reviewModel: 'opus' }],
+    ['Plan model: fable, from now on', { planModel: 'fable' }],
+    ['edit with haiku by default', { implementModel: 'haiku' }],
+    ['set the search model to sonnet permanently.', { searchModel: 'sonnet' }],
+    ['review model opus for every session', { reviewModel: 'opus' }],
+    ['use the plan model haiku in all sessions', { planModel: 'haiku' }],
+    ['plan model fable for all sessions', { planModel: 'fable' }],
 ])
 {
     test(`a request that opens with '${showable(prompt)}' is saved in the kit's file and shown by the same request`, (t) =>
@@ -134,13 +134,13 @@ test('several roles are saved together: one the hook can save is no partial writ
 
 test("a model choice keeps the file's other keys, and a later choice replaces the earlier one for its role", (t) =>
 {
-    const repo = makeHookRepo(t, { [KIT_FILE]: { auto_run: 'on', note: 'kept' } });
+    const repo = makeHookRepo(t, { [KIT_FILE]: { autoRun: 'on', note: 'kept' } });
 
     runHook(repo, promptInput('plan model fable'));
     runHook(repo, promptInput('plan model opus'));
 
     // The first choice completed the file, so the audit model holds the plan model it followed then.
-    assert.deepEqual(readKitFile(repo), { ...DEFAULT_FILE, auto_run: 'on', note: 'kept', plan_model: 'opus', audit_model: 'fable' });
+    assert.deepEqual(readKitFile(repo), { ...DEFAULT_FILE, autoRun: 'on', note: 'kept', planModel: 'opus', auditModel: 'fable' });
 });
 
 test('a saved model holds for the next request, which names no model', (t) =>
@@ -151,6 +151,6 @@ test('a saved model holds for the next request, which names no model', (t) =>
     const { output } = runHook(repo, promptInput('fix the lint'), { KIT_PLAN_MODEL: 'haiku' });
 
     assert.match(output.systemMessage, /\| plan fable \|/);
-    assert.ok(contextOf(output).includes(`plan_model=fable (${KIT_FILE});`));
+    assert.ok(contextOf(output).includes(`planModel=fable (${KIT_FILE});`));
     assert.equal(contextOf(output).includes('saved'), false);
 });

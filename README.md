@@ -14,7 +14,7 @@ It is maintainer tooling: nothing here ships to the people who install the plugi
 | `shared/rules/` | `auto-run`, `cleanup`, `commits`, `communication`, `execution` (a template), `javascript`, `typescript`, `plan-approval`, `project-structure` (a template), `refining-plans`, `skill-authoring`, `superpowers-location`, `update-command`, `windows-vm` |
 | `shared/skills/` | `auto-run`, `javascript`, `typescript`, `ts-js-testing`, `npm`, `markdown-style`, `code-comments`, `plugin-packaging`, `project-structure` (a template), `refining-plans`, `skill-authoring`, `solve-task` (a template), `ts-convert`, the ten `repo-audit-<kind>` audits and `repo-audit-plugin`, which holds the flow they run through and runs them together |
 | `shared/agents/` | templates, each one's model a kit default: `audit-planner` (reads, scores and writes an audit's edit plan), `audit-editor` (applies that plan and decides nothing), `plan-grader` (grades a spec or plan against the `refining-plans` rubric; that skill does not dispatch it yet - it still uses a general-purpose reviewer until the two are compared) |
-| `shared/defaults.json` | the kit's own value for a template key - `plan_model` (opus), `review_model` (opus), `implement_model` (sonnet), the model each agent file is written with. A project changes a seat's model in its settings (below), not here |
+| `shared/defaults.json` | the kit's own value for a template key - `plan_model` (opus), `review_model` (opus), `implement_model` (sonnet), the model each agent file is written with - template slots, snake_case like every `repo.json` key, not settings keys. A project changes a seat's model in its settings (below), not here |
 | `shared/settings.base.json` | the secret-file deny list, the allow list (`Bash(node .claude/kit/plan-time.mjs *)`, so the kit's own script runs with no prompt), the plugins every repo enables, `autoCompactWindow`, the `attribution` block that keeps Claude Code's own trailer, PR line and session link out of commits and PRs, and the two kit hooks, status and agent-reminders - merged into each repo's `.claude/settings.json`, the repo's own hooks kept |
 | `shared/mcp.json` | the MCP servers every repo gets (`context7`) - merged into each repo's `.mcp.json` by name, the repo's own servers kept; the file is machine-local and git-ignored, so each machine runs the sync |
 | `shared/retired.json` | the plugins, allow rules (`allowRules`) and MCP servers the kit shared once and dropped - the merges only add, so each sync takes these out of every repo's settings and `.mcp.json` - and the scripts under `.claude/kit/` it shipped once and dropped (`kitFiles`), which each sync removes; to drop a shared plugin, delete it from `settings.base.json` and name it here |
@@ -32,13 +32,13 @@ kind the repo has targets for, `/repo-audit-plugin exclude tools, usage` every k
 `/repo-audit-plugin skills, hooks` only those - one kind at a time, `code` last in its wave, after `hooks`, or side by side where the request says `parallel` - and, unlike the ten, it can also be started by asking in chat
 ('run all the audits'). In each audit the planner agent reads,
 scores and writes an edit plan with the exact text of every change, `refining-plans` grades that plan unless plan grading
-is off, the plan is approved before anything is edited - by the user, or by the run where `auto_approve` is on - the
+is off, the plan is approved before anything is edited - by the user, or by the run where `autoRun` is on - the
 editor agent applies the plan, and the planner verifies. Every run opens on its size and its models and closes on
 a scorecard - the grades before the edits against the grades after them - and then on a self-review: what the
 audit's own instructions got wrong in this run, ranked by what it cost, each with the edit that would have prevented
 it. The self-review runs only in this repo, the audit skills' home, where those edits become a plan of their own;
-a plugin repo's run skips it. An audit plan is graded twice at most: under the pass score after its second
-grade, it waits for the user. So the
+a plugin repo's run skips it. An audit plan is graded twice at most in `rounds` mode (the stall stop replaces the cap in `level` mode): under the pass
+score after its last grade, it waits for the user, or the run approves it marked where `autoRun` is on. So the
 judgment runs on the stronger model and the edits on the cheaper one, whatever model the session is on.
 
 The `repo-audit-*` skills are one generic copy each. What they audit in a repo comes from that repo's `repo.json`
@@ -83,50 +83,58 @@ that repo's layout, commands and release path.
 
 ## Settings a project can change
 
-Nine values - the pass score, five models and three switches - live in the kit's own file, `.claude/kit/settings.json`,
+Eleven values - the pass score, five models, two switches and three scoring-loop keys - live in the kit's own file, `.claude/kit/settings.json`,
 which the chat writes: say 'plan model fable' or 'stop scoring' and it is saved there until it is changed. The file always
-holds all nine names (the owner's ruling, 2026-11-21: 'All the data must be present inside .claude/kit/settings.json'). The status
+holds all eleven names (the owner's ruling, 2026-11-21: 'All the data must be present inside .claude/kit/settings.json'). The status
 hook (`.claude/kit/status-hook.mjs`, a `UserPromptSubmit` hook) shows them with every request - one line for the
 user, the same values with their sources for Claude - so neither a new session nor a compacted one has to remember
 them. `node .claude/kit/settings.mjs` prints them on demand.
 
 ```text
-kit: auto-run off | scoring on (pass 90) | auto-approve off | plan opus | audit opus | review opus | implement sonnet | search haiku
+kit: auto-run off | scoring 90 rounds 3 | plan opus | audit opus | review opus | implement sonnet | search haiku
 ```
+
+The second part is the scoring summary: `scoring <passScore> rounds <scoringRounds>` in `rounds` mode, `scoring <passScore> level <scoringStall>` in `level` mode, `scoring off` while scoring is off. Claude's values carry it too, inside the same `kit status` line.
 
 | Name | Variable | What it sets | Where the file lacks it |
 |---|---|---|---|
-| `pass_score` | `KIT_PASS_SCORE` | the score `refining-plans` grades a spec or plan to, a whole number from 1 to 100 | 90 |
-| `plan_model` | `KIT_PLAN_MODEL` | the model that writes plans: the plan step of `solve-task`, and the `audit-planner` agent where no `audit_model` is set | the `audit-planner` agent's own (opus) |
-| `audit_model` | `KIT_AUDIT_MODEL` | the model of the `audit-planner` agent alone, so an audit can plan on another model than everyday plans | the `plan_model` |
-| `review_model` | `KIT_REVIEW_MODEL` | the model that reviews: the `refining-plans` reviewer, the review step of `solve-task` | the `plan-grader` agent's own (opus) |
-| `implement_model` | `KIT_IMPLEMENT_MODEL` | the model that implements: the `audit-editor` agent, the build step of `solve-task` | the `audit-editor` agent's own (sonnet) |
-| `search_model` | `KIT_SEARCH_MODEL` | the model that searches the code for the other three in `solve-task` - where a thing is, what calls it - and reports paths and lines | haiku |
+| `passScore` | `KIT_PASS_SCORE` | the score `refining-plans` grades a spec or plan to, a whole number from 1 to 100 | 90 |
+| `planModel` | `KIT_PLAN_MODEL` | the model that writes plans: the plan step of `solve-task`, and the `audit-planner` agent where no `auditModel` is set | the `audit-planner` agent's own (opus) |
+| `auditModel` | `KIT_AUDIT_MODEL` | the model of the `audit-planner` agent alone, so an audit can plan on another model than everyday plans | the `planModel` |
+| `reviewModel` | `KIT_REVIEW_MODEL` | the model that reviews: the `refining-plans` reviewer, the review step of `solve-task` | the `plan-grader` agent's own (opus) |
+| `implementModel` | `KIT_IMPLEMENT_MODEL` | the model that implements: the `audit-editor` agent, the build step of `solve-task` | the `audit-editor` agent's own (sonnet) |
+| `searchModel` | `KIT_SEARCH_MODEL` | the model that searches the code for the other three in `solve-task` - where a thing is, what calls it - and reports paths and lines | haiku |
 | `scoring` | `KIT_SCORING` | whether specs and plans are graded, `on` or `off` | on |
-| `auto_run` | `KIT_AUTO_RUN` | whether a session runs in auto-run from its first ask, `on` or `off` | off |
-| `auto_approve` | `KIT_AUTO_APPROVE` | who approves a spec, a design or a plan: `on`, the run does once it is at the pass score; `off`, it waits for the user, who is notified | off |
+| `autoRun` | `KIT_AUTO_RUN` | whether a session runs in auto-run from its first ask, `on` or `off`; with it on the run also approves every spec, design and plan itself, below the pass score too, marked | off |
+| `scoringEnd` | none | how the `refining-plans` loop ends: `rounds`, after `scoringRounds` graded rounds or an early stop, or `level`, re-grading until the draft reaches `passScore` | `rounds` |
+| `scoringRounds` | none | in `rounds` mode, the most graded rounds, round 0 counted; a whole number from 1 to 10 | 3 |
+| `scoringStall` | none | in `level` mode, the graded rounds in a row with no new best that stop the loop; a whole number from 1 to 10 | 3 |
 
-A complete file, the names a user set first and the rest after them in the fixed order (the five models, the pass score, scoring, auto-run, auto-approve):
+A complete file, the names a user set first and the rest after them in the fixed order (the five models, the pass score, scoring, auto-run, `scoringEnd`, `scoringRounds`, `scoringStall`):
 
 ```json
 {
-  "plan_model": "fable",
-  "review_model": "fable",
-  "pass_score": 95,
-  "auto_run": "on",
-  "audit_model": "fable",
-  "implement_model": "sonnet",
-  "search_model": "haiku",
+  "planModel": "fable",
+  "reviewModel": "fable",
+  "passScore": 95,
+  "autoRun": "on",
+  "auditModel": "fable",
+  "implementModel": "sonnet",
+  "searchModel": "haiku",
   "scoring": "on",
-  "auto_approve": "off"
+  "scoringEnd": "level",
+  "scoringRounds": 3,
+  "scoringStall": 3
 }
 ```
 
+- The names are camelCase (the user's ruling, 2026-12-13). A file from an earlier version holds snake_case names and an approval switch: the reader takes the new name, else the old one, and a file that holds both takes the new one. The sync, and every save, rename each old name in place, keeping its value and its place, and remove the retired approval key; the sync reports each. `node .claude/kit/settings.mjs set <old name> <value>` still works and prints the new name first. Approval has no setting any more: `autoRun` on means the run approves every draft (the user's ruling, 2026-12-13), and 'approve the plans yourself' saves nothing. The `KIT_*` variables keep their names.
+- `node .claude/kit/scoring-next.mjs <scores file> --ceiling <c> --closable <p>` is what the `refining-plans` loop runs after each saved round. It reads the draft's scores file and the settings above and prints one line - `revise`, `pass`, `pass-with-fixes` or `stopped <reason> <ask|approve-marked|rule-blocker>` - so the model never counts rounds or stalls itself. `scoring-decide.mjs`, beside it, holds the pure decision. Both ship to each repo's `.claude/kit/`.
 - `.claude/kit/settings.json` is committed with the repo, so a value never has to go into a Claude Code settings file
-  that may hold a key or a token. `node .claude/kit/settings.mjs set plan_model fable` writes one name and `unset
-  plan_model` drops the choice: the name goes back to its default - the agent file's model or the fixed default - kept in its
+  that may hold a key or a token. `node .claude/kit/settings.mjs set planModel fable` writes one name and `unset
+  planModel` drops the choice: the name goes back to its default - the agent file's model or the fixed default - kept in its
   place, and from then on it no longer follows its source: a later change of an agent file's model does not reach a
-  completed file (the audit model included). Every write holds all nine names.
+  completed file (the audit model included). Every write holds all eleven names.
 - Who completes the file: each `set`, `unset` and chat save; the status hook, once, on a request that finds the file absent
   or a name missing; and the sync, for each repo it serves. None of them reads a `KIT_*` variable: a variable never reaches the file, so one in a
   personal settings file cannot become a value every clone runs on. A name is added after the names the file holds,
@@ -135,24 +143,25 @@ A complete file, the names a user set first and the rest after them in the fixed
   names it as kept. A model no agent file names (`none`) cannot be stored and stays out until one does.
 - What the user sets in chat is saved there and holds in every session until it is changed (the user's ruling,
   2026-11-16, which replaced the per-session switches of 2026-11-15). A request whose first line is only
-  words to switch a mode - 'stop scoring', 'turn on scoring', 'enable auto run', 'turn auto run off', 'auto approve
-  on' - or to name a
+  words to switch a mode - 'stop scoring', 'turn on scoring', 'enable auto run', 'turn auto run off' - to set the
+  scoring loop - 'scoring until level', 'scoring until 95', 'scoring by rounds', 'scoring 4 rounds', 'stall after 3' -
+  or to name a
   role's model - 'plan model fable', 'plan model and scoring models fable', 'edit with haiku' - is saved by the hook
-  itself, and Claude's values for that request say `saved: plan_model=fable in .claude/kit/settings.json`, or why it
-  was not saved. Said any other way - inside a longer sentence, as a question - the hook saves nothing and Claude
+  itself, and Claude's values for that request say `saved: planModel=fable in .claude/kit/settings.json`, or why it
+  was not saved. A count out of range saves nothing and the note says why. Said any other way - inside a longer sentence, as a question - the hook saves nothing and Claude
   runs the `set` command. The hook never blocks a request: when it fails, it says
   so in the debug log and the request goes through.
 - A value is the kit's file, else the `KIT_*` variable from the `env` block of a Claude Code settings file, else the
-  default. Since the file always holds all nine names, a variable applies only to a session whose file lacks the name, until
+  default. Since the file always holds all eleven names, a variable applies only to a session whose file lacks the name, until
   the next request or write completes it; with a complete file a variable has no effect, and the origin on the status
   line reads `.claude/kit/settings.json` for every name. To change a value, run `node .claude/kit/settings.mjs set <name> <value>` or edit the file; a variable set
   later changes nothing for a name the file holds. A value the script cannot use falls back to the next source, and its
   line says why. The audit model is the plan model's value only while the file lacks it: once completed, it holds that
   value and no longer follows a later change of the plan model.
 - The file is read with every request, so a change counts at once in every open session of the repo.
-- Because the file is committed, everyone who works in a clone runs with its values, `auto_run`, `auto_approve` and
-  `scoring` included (the user's choice, 2026-11-16). The variables keep the older rule, for a file that lacks the name: `KIT_SCORING`, `KIT_AUTO_RUN`
-  and `KIT_AUTO_APPROVE` count only from a file that is not committed - `.claude/settings.local.json` or `~/.claude/settings.json` - and the
+- Because the file is committed, everyone who works in a clone runs with its values, `autoRun` and
+  `scoring` included (the user's choice, 2026-11-16). The variables keep the older rule, for a file that lacks the name: `KIT_SCORING` and `KIT_AUTO_RUN`
+  count only from a file that is not committed - `.claude/settings.local.json` or `~/.claude/settings.json` - and the
   script ignores one in `.claude/settings.json`. The other six variables may go in any settings file; the sync
   leaves a repo's `env` block alone.
 - The pass score and scoring govern the grade of a spec or a plan, an audit's edit plan included. An audit's own
@@ -179,7 +188,7 @@ A complete file, the names a user set first and the rest after them in the fixed
   prompts. `/alfred-mods:update` adds the ignore line for `.alfred/alfred-mods/`.
 
 The `kit status` line that the status hook (`bin/status-hook.mjs`) adds to each request has this shape: the marker
-`kit status (` and the head end `):`, then items of the shape `name=value (source);` with no blank in a value and no
+`kit status (` and the head end `):`, then the scoring summary and a `;` (`scoring 90 rounds 3;`), then items of the shape `name=value (source);` with no blank in a value and no
 `;` in a source, then an optional note that starts `saved:` or `not saved -`. alfred-mods no longer parses it: since
 its cf456bd it reads the values from `.claude/kit/settings.json`. The reminder lines of the rules in its list
 (`Reply limits (` for the communication rule, `Cleanup (` for the cleanup rule) come from their own hook,

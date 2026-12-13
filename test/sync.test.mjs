@@ -37,7 +37,7 @@ test('copies a shared file to the same path under .claude and records it in the 
     assert.match(lock.kit, /^claude-kit@/);
 });
 
-test('ships the check, settings, status-hook, prove-plan, plan-time and audit-scope scripts and the readme into .claude/kit', (t) =>
+test('ships the check, settings, status-hook, prove-plan, plan-time, scoring-next and audit-scope scripts and the readme into .claude/kit', (t) =>
 {
     const kit = makeKit(t, SHARED);
     const repo = makeRepo(t, REPO_VARS);
@@ -58,6 +58,8 @@ test('ships the check, settings, status-hook, prove-plan, plan-time and audit-sc
         ['audit-items.mjs', 'audit-items.mjs'],
         ['plan-time.mjs', 'plan-time.mjs'],
         ['plan-time-retry.mjs', 'plan-time-retry.mjs'],
+        ['scoring-next.mjs', 'scoring-next.mjs'],
+        ['scoring-decide.mjs', 'scoring-decide.mjs'],
         ['README.md', 'kit-readme.md'],
     ];
     for (const [shipped, source] of shippedFiles)
@@ -130,7 +132,7 @@ test('a second sync, and a --check after it, find the repo current', (t) =>
 test("the kit's own settings file in a repo keeps the values it holds as written and is completed once; a second sync finds it current", (t) =>
 {
     const kit = makeKit(t, SHARED);
-    const content = '{\n    "plan_model": "fable",\n    "note": "kept as written"\n}\n';
+    const content = '{\n    "planModel": "fable",\n    "note": "kept as written"\n}\n';
     const repo = makeRepo(t, { ...REPO_VARS, '.claude/kit/settings.json': content });
 
     const before = sync(kit, '--check', repo);
@@ -143,7 +145,7 @@ test("the kit's own settings file in a repo keeps the values it holds as written
     assert.equal(before.status, 1);
     assert.match(synced.stdout, /update \.claude\/kit\/settings\.json/);
     assert.equal(synced.status, 0, synced.stderr);
-    assert.deepEqual(JSON.parse(completed), { plan_model: 'fable', note: 'kept as written', audit_model: 'fable', search_model: 'haiku', pass_score: 90, scoring: 'on', auto_run: 'off', auto_approve: 'off' });
+    assert.deepEqual(JSON.parse(completed), { planModel: 'fable', note: 'kept as written', auditModel: 'fable', searchModel: 'haiku', passScore: 90, scoring: 'on', autoRun: 'off', scoringEnd: 'rounds', scoringRounds: 3, scoringStall: 3 });
     assert.doesNotMatch(after.stdout, /\.claude\/kit\/settings\.json/);
     assert.doesNotMatch(again.stdout, /\.claude\/kit\/settings\.json/);
     assert.equal(read(repo, '.claude/kit/settings.json'), completed);

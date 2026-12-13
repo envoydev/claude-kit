@@ -14,54 +14,53 @@ const COMMITTED_IGNORED = 'is ignored: set it in .claude/settings.local.json';
 
 test('a value in the kit file outranks its variable and names the file as its origin', (t) =>
 {
-    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { plan_model: 'fable', pass_score: 95, search_model: 'opus' } });
+    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { planModel: 'fable', passScore: 95, searchModel: 'opus' } });
 
     const { lines } = printSettings(repo, { KIT_PLAN_MODEL: 'haiku', KIT_PASS_SCORE: '80', KIT_SEARCH_MODEL: 'sonnet' });
 
-    assert.equal(lines.plan_model, `fable (${KIT_FILE})`);
-    assert.equal(lines.pass_score, `95 (${KIT_FILE})`);
-    assert.equal(lines.search_model, `opus (${KIT_FILE})`);
+    assert.equal(lines.planModel, `fable (${KIT_FILE})`);
+    assert.equal(lines.passScore, `95 (${KIT_FILE})`);
+    assert.equal(lines.searchModel, `opus (${KIT_FILE})`);
 });
 
 test("the audit model is the plan model's value when that comes from the kit file, and the audit model in the file outranks the variable", (t) =>
 {
-    const fallingThrough = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { plan_model: 'fable' } });
-    const own = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { audit_model: 'haiku' } });
+    const fallingThrough = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { planModel: 'fable' } });
+    const own = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { auditModel: 'haiku' } });
 
     const fromPlan = printSettings(fallingThrough, { KIT_AUDIT_MODEL: '' }).lines;
     const fromFile = printSettings(own, { KIT_AUDIT_MODEL: 'sonnet', KIT_PLAN_MODEL: 'fable' }).lines;
 
-    assert.equal(fromPlan.audit_model, 'fable (plan_model)');
-    assert.equal(fromFile.audit_model, `haiku (${KIT_FILE})`);
-    assert.equal(fromFile.plan_model, 'fable (KIT_PLAN_MODEL)');
+    assert.equal(fromPlan.auditModel, 'fable (planModel)');
+    assert.equal(fromFile.auditModel, `haiku (${KIT_FILE})`);
+    assert.equal(fromFile.planModel, 'fable (KIT_PLAN_MODEL)');
 });
 
 test('a pass score written as a string of digits in the kit file counts', (t) =>
 {
-    const { lines } = printSettings(makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { pass_score: '96' } }));
+    const { lines } = printSettings(makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { passScore: '96' } }));
 
-    assert.equal(lines.pass_score, `96 (${KIT_FILE})`);
+    assert.equal(lines.passScore, `96 (${KIT_FILE})`);
 });
 
 test('a variable still counts for a name the kit file does not hold', (t) =>
 {
-    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { plan_model: 'fable' } });
+    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { planModel: 'fable' } });
 
     const { lines } = printSettings(repo, { KIT_REVIEW_MODEL: 'haiku' });
 
-    assert.equal(lines.review_model, 'haiku (KIT_REVIEW_MODEL)');
-    assert.equal(lines.implement_model, "sonnet (the audit-editor agent's own)");
+    assert.equal(lines.reviewModel, 'haiku (KIT_REVIEW_MODEL)');
+    assert.equal(lines.implementModel, "sonnet (the audit-editor agent's own)");
 });
 
-test('the kit file may switch scoring, auto-run and auto-approve, and outranks their variables', (t) =>
+test('the kit file may switch scoring and auto-run, and outranks their variables', (t) =>
 {
-    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { scoring: 'off', auto_run: 'on', auto_approve: 'on' } });
+    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { scoring: 'off', autoRun: 'on' } });
 
-    const { lines } = printSettings(repo, { KIT_SCORING: 'on', KIT_AUTO_RUN: 'off', KIT_AUTO_APPROVE: 'off' });
+    const { lines } = printSettings(repo, { KIT_SCORING: 'on', KIT_AUTO_RUN: 'off' });
 
     assert.equal(lines.scoring, `off (${KIT_FILE})`);
-    assert.equal(lines.auto_run, `on (${KIT_FILE})`);
-    assert.equal(lines.auto_approve, `on (${KIT_FILE})`);
+    assert.equal(lines.autoRun, `on (${KIT_FILE})`);
 });
 
 test('the kit file outranks a variable the committed settings file names, which is otherwise ignored', (t) =>
@@ -75,26 +74,25 @@ test('the kit file outranks a variable the committed settings file names, which 
     const { lines } = printSettings(repo, { KIT_SCORING: 'off', KIT_AUTO_RUN: 'on' });
 
     assert.equal(lines.scoring, `off (${KIT_FILE})`);
-    assert.equal(lines.auto_run, `off (default - KIT_AUTO_RUN in .claude/settings.json ${COMMITTED_IGNORED})`);
+    assert.equal(lines.autoRun, `off (default - KIT_AUTO_RUN in .claude/settings.json ${COMMITTED_IGNORED})`);
 });
 
 for (const [name, fileValue, variables, expected] of [
-    ['plan_model', 'gpt', {}, `opus (the audit-planner agent's own - plan_model="gpt" in ${KIT_FILE} ${MODEL_REASON})`],
-    ['audit_model', 'gpt', {}, `opus (plan_model - audit_model="gpt" in ${KIT_FILE} ${MODEL_REASON})`],
-    ['review_model', 7, {}, `opus (the plan-grader agent's own - review_model=7 in ${KIT_FILE} ${MODEL_REASON})`],
-    ['implement_model', 'Opus', { KIT_IMPLEMENT_MODEL: 'haiku' }, `haiku (KIT_IMPLEMENT_MODEL - implement_model="Opus" in ${KIT_FILE} ${MODEL_REASON})`],
-    ['search_model', 'gpt', {}, `haiku (default - search_model="gpt" in ${KIT_FILE} ${MODEL_REASON})`],
-    ['search_model', 'gpt', { KIT_SEARCH_MODEL: 'sonnet' }, `sonnet (KIT_SEARCH_MODEL - search_model="gpt" in ${KIT_FILE} ${MODEL_REASON})`],
-    ['pass_score', 0, {}, `90 (default - pass_score=0 in ${KIT_FILE} ${SCORE_REASON})`],
-    ['pass_score', 101, {}, `90 (default - pass_score=101 in ${KIT_FILE} ${SCORE_REASON})`],
-    ['pass_score', 9.5, {}, `90 (default - pass_score=9.5 in ${KIT_FILE} ${SCORE_REASON})`],
-    ['pass_score', [95], {}, `90 (default - pass_score=[95] in ${KIT_FILE} ${SCORE_REASON})`],
-    ['pass_score', true, {}, `90 (default - pass_score=true in ${KIT_FILE} ${SCORE_REASON})`],
-    ['pass_score', 'ninety', { KIT_PASS_SCORE: '85' }, `85 (KIT_PASS_SCORE - pass_score="ninety" in ${KIT_FILE} ${SCORE_REASON})`],
+    ['planModel', 'gpt', {}, `opus (the audit-planner agent's own - planModel="gpt" in ${KIT_FILE} ${MODEL_REASON})`],
+    ['auditModel', 'gpt', {}, `opus (planModel - auditModel="gpt" in ${KIT_FILE} ${MODEL_REASON})`],
+    ['reviewModel', 7, {}, `opus (the plan-grader agent's own - reviewModel=7 in ${KIT_FILE} ${MODEL_REASON})`],
+    ['implementModel', 'Opus', { KIT_IMPLEMENT_MODEL: 'haiku' }, `haiku (KIT_IMPLEMENT_MODEL - implementModel="Opus" in ${KIT_FILE} ${MODEL_REASON})`],
+    ['searchModel', 'gpt', {}, `haiku (default - searchModel="gpt" in ${KIT_FILE} ${MODEL_REASON})`],
+    ['searchModel', 'gpt', { KIT_SEARCH_MODEL: 'sonnet' }, `sonnet (KIT_SEARCH_MODEL - searchModel="gpt" in ${KIT_FILE} ${MODEL_REASON})`],
+    ['passScore', 0, {}, `90 (default - passScore=0 in ${KIT_FILE} ${SCORE_REASON})`],
+    ['passScore', 101, {}, `90 (default - passScore=101 in ${KIT_FILE} ${SCORE_REASON})`],
+    ['passScore', 9.5, {}, `90 (default - passScore=9.5 in ${KIT_FILE} ${SCORE_REASON})`],
+    ['passScore', [95], {}, `90 (default - passScore=[95] in ${KIT_FILE} ${SCORE_REASON})`],
+    ['passScore', true, {}, `90 (default - passScore=true in ${KIT_FILE} ${SCORE_REASON})`],
+    ['passScore', 'ninety', { KIT_PASS_SCORE: '85' }, `85 (KIT_PASS_SCORE - passScore="ninety" in ${KIT_FILE} ${SCORE_REASON})`],
     ['scoring', 'maybe', {}, `on (default - scoring="maybe" in ${KIT_FILE} ${SWITCH_REASON})`],
     ['scoring', true, { KIT_SCORING: 'off' }, `off (KIT_SCORING - scoring=true in ${KIT_FILE} ${SWITCH_REASON})`],
-    ['auto_run', 'yes', {}, `off (default - auto_run="yes" in ${KIT_FILE} ${SWITCH_REASON})`],
-    ['auto_approve', 'always', {}, `off (default - auto_approve="always" in ${KIT_FILE} ${SWITCH_REASON})`],
+    ['autoRun', 'yes', {}, `off (default - autoRun="yes" in ${KIT_FILE} ${SWITCH_REASON})`],
 ])
 {
     test(`${name}='${fileValue}' in the kit file is unusable: the result falls through and the line says why`, (t) =>
@@ -122,8 +120,8 @@ for (const [label, content] of [['not JSON', '{ not json'], ['a JSON array', '[1
         const { status, lines } = printSettings(makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: content }), { KIT_PLAN_MODEL: 'haiku' });
 
         assert.equal(status, 0);
-        assert.equal(lines.plan_model, 'haiku (KIT_PLAN_MODEL)');
-        assert.equal(lines.pass_score, '90 (default)');
+        assert.equal(lines.planModel, 'haiku (KIT_PLAN_MODEL)');
+        assert.equal(lines.passScore, '90 (default)');
     });
 }
 
@@ -131,20 +129,18 @@ test('set writes the value, prints where it went and outranks the variable at on
 {
     const repo = makeSettingsRepo(t);
 
-    const result = runSettings(repo, ['set', 'plan_model', 'fable'], { KIT_PLAN_MODEL: 'haiku' });
+    const result = runSettings(repo, ['set', 'planModel', 'fable'], { KIT_PLAN_MODEL: 'haiku' });
 
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, `plan_model: fable (${KIT_FILE})\n`);
-    assert.equal(fs.readFileSync(kitFilePath(repo), 'utf8'), `${JSON.stringify({ ...DEFAULT_FILE, plan_model: 'fable', audit_model: 'fable' }, null, 2)}\n`);
-    assert.equal(printSettings(repo, { KIT_PLAN_MODEL: 'haiku' }).lines.plan_model, `fable (${KIT_FILE})`);
+    assert.equal(result.stdout, `planModel: fable (${KIT_FILE})\n`);
+    assert.equal(fs.readFileSync(kitFilePath(repo), 'utf8'), `${JSON.stringify({ ...DEFAULT_FILE, planModel: 'fable', auditModel: 'fable' }, null, 2)}\n`);
+    assert.equal(printSettings(repo, { KIT_PLAN_MODEL: 'haiku' }).lines.planModel, `fable (${KIT_FILE})`);
 });
 
 for (const [name, value, variables] of [
-    ['auto_run', 'on', {}],
+    ['autoRun', 'on', {}],
     ['scoring', 'off', {}],
-    ['auto_run', 'off', { KIT_AUTO_RUN: 'on' }],
-    ['auto_approve', 'on', {}],
-    ['auto_approve', 'off', { KIT_AUTO_APPROVE: 'on' }],
+    ['autoRun', 'off', { KIT_AUTO_RUN: 'on' }],
 ])
 {
     test(`set ${name} ${value} writes the switch and prints it, whatever the variable says`, (t) =>
@@ -155,34 +151,33 @@ for (const [name, value, variables] of [
 
         assert.equal(result.status, 0, result.stderr);
         assert.equal(result.stdout, `${name}: ${value} (${KIT_FILE})\n`);
-        assert.deepEqual(JSON.parse(fs.readFileSync(kitFilePath(repo), 'utf8')), { ...DEFAULT_FILE, ...(variables.KIT_AUTO_RUN === undefined ? {} : { auto_run: 'on' }), ...(variables.KIT_AUTO_APPROVE === undefined ? {} : { auto_approve: 'on' }), [name]: value });
+        assert.deepEqual(JSON.parse(fs.readFileSync(kitFilePath(repo), 'utf8')), { ...DEFAULT_FILE, ...(variables.KIT_AUTO_RUN === undefined ? {} : { autoRun: 'on' }), [name]: value });
     });
 }
 
 test('set keeps every other key already in the file, unknown ones too, and stores the score as a number', (t) =>
 {
-    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { search_model: 'sonnet', note: { kept: true } } });
+    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { searchModel: 'sonnet', note: { kept: true } } });
 
-    const result = runSettings(repo, ['set', 'pass_score', '95']);
+    const result = runSettings(repo, ['set', 'passScore', '95']);
 
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, `pass_score: 95 (${KIT_FILE})\n`);
-    assert.deepEqual(JSON.parse(fs.readFileSync(kitFilePath(repo), 'utf8')), { search_model: 'sonnet', note: { kept: true }, pass_score: 95, ...Object.fromEntries(Object.entries(DEFAULT_FILE).filter(([name]) => !['search_model', 'pass_score'].includes(name))) });
+    assert.equal(result.stdout, `passScore: 95 (${KIT_FILE})\n`);
+    assert.deepEqual(JSON.parse(fs.readFileSync(kitFilePath(repo), 'utf8')), { searchModel: 'sonnet', note: { kept: true }, passScore: 95, ...Object.fromEntries(Object.entries(DEFAULT_FILE).filter(([name]) => !['searchModel', 'passScore'].includes(name))) });
 });
 
 for (const [label, args, existing] of [
-    ['a name the file may not hold', ['set', 'plan_modle', 'fable'], '{"search_model":"opus"}'],
-    ['a model the dispatch cannot take', ['set', 'plan_model', 'gpt'], '{"search_model":"opus"}'],
-    ['an audit model the dispatch cannot take', ['set', 'audit_model', 'gpt'], '{"search_model":"opus"}'],
-    ['a switch that is neither on nor off', ['set', 'scoring', 'maybe'], '{"search_model":"opus"}'],
-    ['an auto-run that is not on or off', ['set', 'auto_run', 'true'], '{"search_model":"opus"}'],
-    ['an auto-approve that is not on or off', ['set', 'auto_approve', 'plans'], '{"search_model":"opus"}'],
-    ['a score above 100', ['set', 'pass_score', '101'], '{"search_model":"opus"}'],
-    ['a score that is not a number', ['set', 'pass_score', 'ninety'], '{"search_model":"opus"}'],
-    ['a file that is a JSON array', ['set', 'plan_model', 'fable'], '[1, 2]'],
-    ['a file that is not JSON', ['set', 'auto_run', 'on'], '{ not json'],
-    ['a name to unset the file may not hold', ['unset', 'plan_modle'], '{"search_model":"opus"}'],
-    ['an unset onto a file that is a JSON array', ['unset', 'plan_model'], '[1, 2]'],
+    ['a name the file may not hold', ['set', 'plan_modle', 'fable'], '{"searchModel":"opus"}'],
+    ['a model the dispatch cannot take', ['set', 'planModel', 'gpt'], '{"searchModel":"opus"}'],
+    ['an audit model the dispatch cannot take', ['set', 'auditModel', 'gpt'], '{"searchModel":"opus"}'],
+    ['a switch that is neither on nor off', ['set', 'scoring', 'maybe'], '{"searchModel":"opus"}'],
+    ['an auto-run that is not on or off', ['set', 'autoRun', 'true'], '{"searchModel":"opus"}'],
+    ['a score above 100', ['set', 'passScore', '101'], '{"searchModel":"opus"}'],
+    ['a score that is not a number', ['set', 'passScore', 'ninety'], '{"searchModel":"opus"}'],
+    ['a file that is a JSON array', ['set', 'planModel', 'fable'], '[1, 2]'],
+    ['a file that is not JSON', ['set', 'autoRun', 'on'], '{ not json'],
+    ['a name to unset the file may not hold', ['unset', 'plan_modle'], '{"searchModel":"opus"}'],
+    ['an unset onto a file that is a JSON array', ['unset', 'planModel'], '[1, 2]'],
 ])
 {
     test(`${label} exits 1 with the reason on stderr and leaves the file as it was`, (t) =>
@@ -202,7 +197,7 @@ test('a set onto a file that is not an object says to fix or delete it', (t) =>
 {
     const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: '[1, 2]' });
 
-    const result = runSettings(repo, ['set', 'plan_model', 'fable']);
+    const result = runSettings(repo, ['set', 'planModel', 'fable']);
 
     assert.match(result.stderr, /fix or delete/);
 });
@@ -219,46 +214,46 @@ test('a failed set with no file creates none', (t) =>
 
 test('unset removes the name and prints the line it falls back to', (t) =>
 {
-    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { plan_model: 'fable', search_model: 'sonnet' } });
+    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { planModel: 'fable', searchModel: 'sonnet' } });
 
-    const result = runSettings(repo, ['unset', 'plan_model']);
+    const result = runSettings(repo, ['unset', 'planModel']);
 
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, `plan_model: opus (${KIT_FILE})\n`);
-    assert.deepEqual(JSON.parse(fs.readFileSync(kitFilePath(repo), 'utf8')), { ...DEFAULT_FILE, search_model: 'sonnet' });
+    assert.equal(result.stdout, `planModel: opus (${KIT_FILE})\n`);
+    assert.deepEqual(JSON.parse(fs.readFileSync(kitFilePath(repo), 'utf8')), { ...DEFAULT_FILE, searchModel: 'sonnet' });
 });
 
-test('set audit_model saves it beside the plan model, and unset removes it so it follows the plan model again', (t) =>
+test('set auditModel saves it beside the plan model, and unset removes it so it follows the plan model again', (t) =>
 {
-    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { plan_model: 'fable' } });
+    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { planModel: 'fable' } });
 
-    const saved = runSettings(repo, ['set', 'audit_model', 'opus']);
-    const removed = runSettings(repo, ['unset', 'audit_model']);
+    const saved = runSettings(repo, ['set', 'auditModel', 'opus']);
+    const removed = runSettings(repo, ['unset', 'auditModel']);
 
     assert.equal(saved.status, 0, saved.stderr);
-    assert.equal(saved.stdout, `audit_model: opus (${KIT_FILE})\n`);
+    assert.equal(saved.stdout, `auditModel: opus (${KIT_FILE})\n`);
     assert.equal(removed.status, 0, removed.stderr);
-    assert.equal(removed.stdout, `audit_model: fable (${KIT_FILE})\n`);
-    assert.deepEqual(JSON.parse(fs.readFileSync(kitFilePath(repo), 'utf8')), { ...DEFAULT_FILE, plan_model: 'fable', audit_model: 'fable' });
+    assert.equal(removed.stdout, `auditModel: fable (${KIT_FILE})\n`);
+    assert.deepEqual(JSON.parse(fs.readFileSync(kitFilePath(repo), 'utf8')), { ...DEFAULT_FILE, planModel: 'fable', auditModel: 'fable' });
 });
 
-test('unset auto_run removes the switch and prints its default, whatever KIT_AUTO_RUN says', (t) =>
+test('unset autoRun removes the switch and prints its default, whatever KIT_AUTO_RUN says', (t) =>
 {
-    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { auto_run: 'on', scoring: 'off' } });
+    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { autoRun: 'on', scoring: 'off' } });
 
-    const result = runSettings(repo, ['unset', 'auto_run'], { KIT_AUTO_RUN: 'on' });
+    const result = runSettings(repo, ['unset', 'autoRun'], { KIT_AUTO_RUN: 'on' });
 
-    assert.equal(result.stdout, `auto_run: off (${KIT_FILE})\n`);
-    assert.deepEqual(JSON.parse(fs.readFileSync(kitFilePath(repo), 'utf8')), { ...DEFAULT_FILE, scoring: 'off', auto_run: 'off' });
+    assert.equal(result.stdout, `autoRun: off (${KIT_FILE})\n`);
+    assert.deepEqual(JSON.parse(fs.readFileSync(kitFilePath(repo), 'utf8')), { ...DEFAULT_FILE, scoring: 'off', autoRun: 'off' });
 });
 
 test('unset of the only name keeps the file full, the name back with its default and not its variable value', (t) =>
 {
-    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { plan_model: 'fable' } });
+    const repo = makeSettingsRepo(t, { ...AGENTS, [KIT_FILE]: { planModel: 'fable' } });
 
-    const result = runSettings(repo, ['unset', 'plan_model'], { KIT_PLAN_MODEL: 'haiku' });
+    const result = runSettings(repo, ['unset', 'planModel'], { KIT_PLAN_MODEL: 'haiku' });
 
-    assert.equal(result.stdout, `plan_model: opus (${KIT_FILE})\n`);
+    assert.equal(result.stdout, `planModel: opus (${KIT_FILE})\n`);
     assert.deepEqual(JSON.parse(fs.readFileSync(kitFilePath(repo), 'utf8')), DEFAULT_FILE);
 });
 
@@ -266,14 +261,14 @@ test('unset of a name that is not in the file completes the file with its defaul
 {
     const repo = makeSettingsRepo(t);
 
-    const result = runSettings(repo, ['unset', 'pass_score']);
+    const result = runSettings(repo, ['unset', 'passScore']);
 
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, `pass_score: 90 (${KIT_FILE})\n`);
+    assert.equal(result.stdout, `passScore: 90 (${KIT_FILE})\n`);
     assert.deepEqual(JSON.parse(fs.readFileSync(kitFilePath(repo), 'utf8')), DEFAULT_FILE);
 });
 
-for (const args of [['frobnicate'], ['set'], ['set', 'plan_model'], ['set', 'plan_model', 'fable', 'now'], ['unset'], ['unset', 'plan_model', 'search_model']])
+for (const args of [['frobnicate'], ['set'], ['set', 'planModel'], ['set', 'planModel', 'fable', 'now'], ['unset'], ['unset', 'planModel', 'searchModel']])
 {
     test(`'${args.join(' ')}' exits 1 with the usage on stderr`, (t) =>
     {
@@ -289,10 +284,10 @@ test('setKitSetting creates the folder the file lives in when it is missing', (t
 {
     const root = makeTempDir(t, 'bare');
 
-    const result = setKitSetting(root, 'search_model', 'opus');
+    const result = setKitSetting(root, 'searchModel', 'opus');
 
     assert.deepEqual(result, { ok: true });
-    assert.deepEqual(JSON.parse(fs.readFileSync(kitFilePath(root), 'utf8')), { search_model: 'opus', pass_score: 90, scoring: 'on', auto_run: 'off', auto_approve: 'off' });
+    assert.deepEqual(JSON.parse(fs.readFileSync(kitFilePath(root), 'utf8')), { searchModel: 'opus', passScore: 90, scoring: 'on', autoRun: 'off', scoringEnd: 'rounds', scoringRounds: 3, scoringStall: 3 });
 });
 
 test('setKitSetting returns the failure when the file cannot be written, and unsetKitSetting does too', (t) =>
@@ -303,13 +298,13 @@ test('setKitSetting returns the failure when the file cannot be written, and uns
     fs.mkdirSync(emptyFolder, { recursive: true });
     fs.chmodSync(emptyFolder, 0o555);
     const filledFolderRoot = makeTempDir(t, 'bare');
-    writeFiles(filledFolderRoot, { [KIT_FILE]: { plan_model: 'fable' } });
+    writeFiles(filledFolderRoot, { [KIT_FILE]: { planModel: 'fable' } });
     const filledFolder = path.join(filledFolderRoot, '.claude/kit');
     fs.chmodSync(filledFolder, 0o555);
     try
     {
-        const failedSet = setKitSetting(emptyFolderRoot, 'search_model', 'opus');
-        const failedUnset = unsetKitSetting(filledFolderRoot, 'plan_model');
+        const failedSet = setKitSetting(emptyFolderRoot, 'searchModel', 'opus');
+        const failedUnset = unsetKitSetting(filledFolderRoot, 'planModel');
 
         assert.equal(failedSet.ok, false);
         assert.match(failedSet.error, /cannot be written/);
@@ -329,7 +324,7 @@ test('a write leaves no temporary file beside the settings file', (t) =>
 {
     const root = makeTempDir(t, 'bare');
 
-    setKitSetting(root, 'plan_model', 'fable');
+    setKitSetting(root, 'planModel', 'fable');
     setKitSetting(root, 'scoring', 'off');
 
     assert.deepEqual(fs.readdirSync(path.join(root, '.claude/kit')), ['settings.json']);
@@ -338,23 +333,23 @@ test('a write leaves no temporary file beside the settings file', (t) =>
 test('setKitSettings writes every pair at once, or none when one of them is unusable', (t) =>
 {
     const root = makeTempDir(t, 'bare');
-    const written = setKitSettings(root, [{ setting: 'plan_model', value: 'fable' }, { setting: 'review_model', value: 'opus' }]);
+    const written = setKitSettings(root, [{ setting: 'planModel', value: 'fable' }, { setting: 'reviewModel', value: 'opus' }]);
     const before = fs.readFileSync(kitFilePath(root), 'utf8');
 
-    const refused = setKitSettings(root, [{ setting: 'plan_model', value: 'haiku' }, { setting: 'review_model', value: 'gpt' }]);
+    const refused = setKitSettings(root, [{ setting: 'planModel', value: 'haiku' }, { setting: 'reviewModel', value: 'gpt' }]);
 
     assert.deepEqual(written, { ok: true });
     assert.equal(refused.ok, false);
-    assert.match(refused.error, /review_model="gpt"/);
+    assert.match(refused.error, /reviewModel="gpt"/);
     assert.equal(fs.readFileSync(kitFilePath(root), 'utf8'), before);
-    assert.deepEqual(JSON.parse(before), { plan_model: 'fable', review_model: 'opus', audit_model: 'fable', search_model: 'haiku', pass_score: 90, scoring: 'on', auto_run: 'off', auto_approve: 'off' });
+    assert.deepEqual(JSON.parse(before), { planModel: 'fable', reviewModel: 'opus', auditModel: 'fable', searchModel: 'haiku', passScore: 90, scoring: 'on', autoRun: 'off', scoringEnd: 'rounds', scoringRounds: 3, scoringStall: 3 });
 });
 
 test('setKitSettings writes nothing, and creates no file, when the first pair is the unusable one', (t) =>
 {
     const root = makeTempDir(t, 'bare');
 
-    const refused = setKitSettings(root, [{ setting: 'plan_model', value: 'gpt' }, { setting: 'review_model', value: 'opus' }]);
+    const refused = setKitSettings(root, [{ setting: 'planModel', value: 'gpt' }, { setting: 'reviewModel', value: 'opus' }]);
 
     assert.equal(refused.ok, false);
     assert.equal(fs.existsSync(kitFilePath(root)), false);
@@ -365,13 +360,13 @@ test('a kit file that cannot be read is reported by a set, and treated as empty 
     const repo = makeSettingsRepo(t, AGENTS);
     fs.mkdirSync(kitFilePath(repo), { recursive: true });
 
-    const set = runSettings(repo, ['set', 'plan_model', 'fable']);
+    const set = runSettings(repo, ['set', 'planModel', 'fable']);
     const printed = printSettings(repo);
 
     assert.equal(set.status, 1);
     assert.match(set.stderr, /cannot be read/);
     assert.equal(printed.status, 0);
-    assert.equal(printed.lines.plan_model, "opus (the audit-planner agent's own)");
+    assert.equal(printed.lines.planModel, "opus (the audit-planner agent's own)");
 });
 
 test('set and unset are refused where the script does not sit in .claude/kit, so no file lands outside a repo', (t) =>
@@ -383,8 +378,8 @@ test('set and unset are refused where the script does not sit in .claude/kit, so
         fs.copyFileSync(path.join(REAL_KIT, 'bin', script), path.join(scripts, script));
     const run = (args) => runNode(path.join(scripts, 'settings.mjs'), args, { env: { PATH: process.env.PATH } });
 
-    const refusedSet = run(['set', 'plan_model', 'fable']);
-    const refusedUnset = run(['unset', 'plan_model']);
+    const refusedSet = run(['set', 'planModel', 'fable']);
+    const refusedUnset = run(['unset', 'planModel']);
     const printed = run([]);
 
     for (const refused of [refusedSet, refusedUnset])
@@ -395,5 +390,5 @@ test('set and unset are refused where the script does not sit in .claude/kit, so
     }
     assert.equal(fs.existsSync(path.join(outer, '.claude')), false);
     assert.equal(printed.status, 0, printed.stderr);
-    assert.match(printed.stdout, /^pass_score: 90 \(default\)/);
+    assert.match(printed.stdout, /^passScore: 90 \(default\)/);
 });

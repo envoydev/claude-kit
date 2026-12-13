@@ -12,11 +12,11 @@ test('with nothing set it shows the user one line with the defaults and gives Cl
     const { status, output } = runHook(makeHookRepo(t), promptInput());
 
     assert.equal(status, 0);
-    assert.equal(output.systemMessage, 'kit: auto-run off | scoring on (pass 90) | auto-approve off | plan opus | audit opus | review opus | implement sonnet | search haiku');
+    assert.equal(output.systemMessage, 'kit: auto-run off | scoring 90 rounds 3 | plan opus | audit opus | review opus | implement sonnet | search haiku');
     assert.equal(output.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
     assert.equal(
         contextOf(output),
-        `kit status (.claude/kit/status-hook.mjs): auto_run=off (${KIT_FILE}); scoring=on (${KIT_FILE}); pass_score=90 (${KIT_FILE}); auto_approve=off (${KIT_FILE}); plan_model=opus (${KIT_FILE}); audit_model=opus (${KIT_FILE}); review_model=opus (${KIT_FILE}); implement_model=sonnet (${KIT_FILE}); search_model=haiku (${KIT_FILE});`,
+        `kit status (.claude/kit/status-hook.mjs): scoring 90 rounds 3; autoRun=off (${KIT_FILE}); scoring=on (${KIT_FILE}); passScore=90 (${KIT_FILE}); scoringEnd=rounds (${KIT_FILE}); scoringRounds=3 (${KIT_FILE}); scoringStall=3 (${KIT_FILE}); planModel=opus (${KIT_FILE}); auditModel=opus (${KIT_FILE}); reviewModel=opus (${KIT_FILE}); implementModel=sonnet (${KIT_FILE}); searchModel=haiku (${KIT_FILE});`,
     );
 });
 
@@ -26,15 +26,14 @@ test("the settings variables never fill a file that lacks the names: the hook wr
     const { output } = runHook(repo, promptInput(), {
         KIT_AUTO_RUN: 'on',
         KIT_SCORING: 'off',
-        KIT_AUTO_APPROVE: 'on',
         KIT_PASS_SCORE: '95',
         KIT_PLAN_MODEL: 'fable',
         KIT_IMPLEMENT_MODEL: 'haiku',
         KIT_SEARCH_MODEL: 'sonnet',
     });
 
-    assert.equal(output.systemMessage, 'kit: auto-run off | scoring on (pass 90) | auto-approve off | plan opus | audit opus | review opus | implement sonnet | search haiku');
-    for (const part of [`auto_run=off (${KIT_FILE})`, `scoring=on (${KIT_FILE})`, `auto_approve=off (${KIT_FILE})`, `pass_score=90 (${KIT_FILE})`])
+    assert.equal(output.systemMessage, 'kit: auto-run off | scoring 90 rounds 3 | plan opus | audit opus | review opus | implement sonnet | search haiku');
+    for (const part of [`autoRun=off (${KIT_FILE})`, `scoring=on (${KIT_FILE})`, `passScore=90 (${KIT_FILE})`])
         assert.ok(contextOf(output).includes(part), `${part} missing from: ${contextOf(output)}`);
     assert.equal(contextOf(output).includes('KIT_'), false);
     assert.deepEqual(readKitFile(repo), DEFAULT_FILE);
@@ -44,18 +43,18 @@ test("scoring that KIT_SCORING turns on shows its pass score on the user's line,
 {
     const { output } = runHook(makeHookRepo(t), promptInput(), { KIT_SCORING: 'on' });
 
-    assert.match(output.systemMessage, /\| scoring on \(pass 90\) \|/);
+    assert.match(output.systemMessage, /\| scoring 90 rounds 3 \|/);
     assert.ok(contextOf(output).includes(`scoring=on (${KIT_FILE})`));
 });
 
 test("the kit's file outranks the variables, names itself in Claude's values and shows no source on the user's line", (t) =>
 {
-    const repo = makeHookRepo(t, { [KIT_FILE]: { auto_run: 'on', scoring: 'off', auto_approve: 'on', plan_model: 'fable', pass_score: 80 } });
+    const repo = makeHookRepo(t, { [KIT_FILE]: { autoRun: 'on', scoring: 'off', planModel: 'fable', passScore: 80 } });
 
-    const { output } = runHook(repo, promptInput(), { KIT_AUTO_RUN: 'off', KIT_SCORING: 'on', KIT_AUTO_APPROVE: 'off', KIT_PLAN_MODEL: 'haiku', KIT_PASS_SCORE: '95' });
+    const { output } = runHook(repo, promptInput(), { KIT_AUTO_RUN: 'off', KIT_SCORING: 'on', KIT_PLAN_MODEL: 'haiku', KIT_PASS_SCORE: '95' });
 
-    assert.equal(output.systemMessage, 'kit: auto-run on | scoring off | auto-approve on | plan fable | audit fable | review opus | implement sonnet | search haiku');
-    for (const part of [`auto_run=on (${KIT_FILE});`, `scoring=off (${KIT_FILE});`, `auto_approve=on (${KIT_FILE});`, `plan_model=fable (${KIT_FILE});`, `pass_score=80 (${KIT_FILE});`])
+    assert.equal(output.systemMessage, 'kit: auto-run on | scoring off | plan fable | audit fable | review opus | implement sonnet | search haiku');
+    for (const part of [`autoRun=on (${KIT_FILE});`, `scoring=off (${KIT_FILE});`, `planModel=fable (${KIT_FILE});`, `passScore=80 (${KIT_FILE});`])
         assert.ok(contextOf(output).includes(part), `${part} missing from: ${contextOf(output)}`);
 });
 
@@ -65,7 +64,7 @@ test('a switch in the kit file that cannot be used falls through, and Claude is 
 
     const { output } = runHook(repo, promptInput());
 
-    assert.match(output.systemMessage, /\| scoring on \(pass 90\) \|/);
+    assert.match(output.systemMessage, /\| scoring 90 rounds 3 \|/);
     assert.ok(contextOf(output).includes(`scoring=on (default - scoring="maybe" in ${KIT_FILE} is neither 'on' nor 'off');`), contextOf(output));
 });
 
@@ -81,7 +80,7 @@ test("a value too long to show is cut, so the user's line and Claude's values st
     assert.ok(output.systemMessage.length < outputLimit, `the user's line is ${output.systemMessage.length} characters`);
     assert.ok(contextOf(output).length < outputLimit, `Claude's values are ${contextOf(output).length} characters`);
     assert.ok(output.systemMessage.includes(`| plan ${'x'.repeat(400)}... |`), output.systemMessage.slice(0, 200));
-    assert.ok(contextOf(output).endsWith(` saved: auto_run=on in ${KIT_FILE};`), contextOf(output).slice(-200));
+    assert.ok(contextOf(output).endsWith(` saved: autoRun=on in ${KIT_FILE};`), contextOf(output).slice(-200));
 });
 
 test('a switch in the committed settings file is ignored here too, unless the kit file holds one', (t) =>
@@ -90,45 +89,38 @@ test('a switch in the committed settings file is ignored here too, unless the ki
 
     const ignoredRepo = makeHookRepo(t, committed);
     const ignored = runHook(ignoredRepo, promptInput(), { KIT_AUTO_RUN: 'on' }).output;
-    const kept = runHook(makeHookRepo(t, { ...committed, [KIT_FILE]: { auto_run: 'on' } }), promptInput(), { KIT_AUTO_RUN: 'on' }).output;
+    const kept = runHook(makeHookRepo(t, { ...committed, [KIT_FILE]: { autoRun: 'on' } }), promptInput(), { KIT_AUTO_RUN: 'on' }).output;
 
     assert.match(ignored.systemMessage, /^kit: auto-run off \|/);
-    assert.equal(readKitFile(ignoredRepo).auto_run, 'off');
+    assert.equal(readKitFile(ignoredRepo).autoRun, 'off');
     assert.match(kept.systemMessage, /^kit: auto-run on \|/);
-    assert.ok(contextOf(kept).includes(`auto_run=on (${KIT_FILE});`));
+    assert.ok(contextOf(kept).includes(`autoRun=on (${KIT_FILE});`));
 });
 
 // Each request is sent against variables that say the opposite, so the line shows that the saved word won.
 for (const [prompt, setting, value, shown] of [
-    ['stop auto run', 'auto_run', 'off', 'auto-run off'],
+    ['stop auto run', 'autoRun', 'off', 'auto-run off'],
     ['Stop scoring, just hand me the plan', 'scoring', 'off', 'scoring off'],
-    ['turn off auto-run please', 'auto_run', 'off', 'auto-run off'],
-    ['Disable the auto mode', 'auto_run', 'off', 'auto-run off'],
-    ['turn auto run off', 'auto_run', 'off', 'auto-run off'],
+    ['turn off auto-run please', 'autoRun', 'off', 'auto-run off'],
+    ['Disable the auto mode', 'autoRun', 'off', 'auto-run off'],
+    ['turn auto run off', 'autoRun', 'off', 'auto-run off'],
     ['disable scoring', 'scoring', 'off', 'scoring off'],
-    ['Please, enable scoring', 'scoring', 'on', 'scoring on (pass 90)'],
+    ['Please, enable scoring', 'scoring', 'on', 'scoring 90 rounds 3'],
     ['scoring off', 'scoring', 'off', 'scoring off'],
-    ['turn on auto run', 'auto_run', 'on', 'auto-run on'],
-    ['Enable auto mode, then fix the lint', 'auto_run', 'on', 'auto-run on'],
-    ['auto run on.', 'auto_run', 'on', 'auto-run on'],
-    ['turn on scoring', 'scoring', 'on', 'scoring on (pass 90)'],
-    ['Please enable scoring', 'scoring', 'on', 'scoring on (pass 90)'],
-    ['switch scoring on', 'scoring', 'on', 'scoring on (pass 90)'],
+    ['turn on auto run', 'autoRun', 'on', 'auto-run on'],
+    ['Enable auto mode, then fix the lint', 'autoRun', 'on', 'auto-run on'],
+    ['auto run on.', 'autoRun', 'on', 'auto-run on'],
+    ['turn on scoring', 'scoring', 'on', 'scoring 90 rounds 3'],
+    ['Please enable scoring', 'scoring', 'on', 'scoring 90 rounds 3'],
+    ['switch scoring on', 'scoring', 'on', 'scoring 90 rounds 3'],
     ['scoring off for good', 'scoring', 'off', 'scoring off'],
     ['turn off scoring for good', 'scoring', 'off', 'scoring off'],
-    ['auto run on always', 'auto_run', 'on', 'auto-run on'],
+    ['auto run on always', 'autoRun', 'on', 'auto-run on'],
     ['Scoring off, from now on.', 'scoring', 'off', 'scoring off'],
     ['STOP   SCORING', 'scoring', 'off', 'scoring off'],
     ['stop scoring\nthen hand me the plan', 'scoring', 'off', 'scoring off'],
     ['scoring off please', 'scoring', 'off', 'scoring off'],
     ['turn off scoring: no time', 'scoring', 'off', 'scoring off'],
-    ['auto approve on', 'auto_approve', 'on', 'auto-approve on'],
-    ['Enable auto-approve', 'auto_approve', 'on', 'auto-approve on'],
-    ['turn on auto approval, then write the plan', 'auto_approve', 'on', 'auto-approve on'],
-    ['turn auto approve on for good', 'auto_approve', 'on', 'auto-approve on'],
-    ['stop auto approve', 'auto_approve', 'off', 'auto-approve off'],
-    ['Please, disable the auto-approval.', 'auto_approve', 'off', 'auto-approve off'],
-    ['autoapprove off', 'auto_approve', 'off', 'auto-approve off'],
 ])
 {
     test(`a request that opens with '${prompt}' is saved in the kit's file and shown by the same request`, (t) =>
@@ -136,7 +128,7 @@ for (const [prompt, setting, value, shown] of [
         const repo = makeHookRepo(t);
         const opposite = value === 'on' ? 'off' : 'on';
 
-        const { status, output } = runHook(repo, promptInput(prompt), { KIT_AUTO_RUN: opposite, KIT_SCORING: opposite, KIT_AUTO_APPROVE: opposite });
+        const { status, output } = runHook(repo, promptInput(prompt), { KIT_AUTO_RUN: opposite, KIT_SCORING: opposite });
 
         assert.equal(status, 0);
         assertSavedInFile(repo, { [setting]: value });
@@ -181,6 +173,13 @@ for (const prompt of [
     'disable plan approval',
     'plan approval on',
     'stop auto approve.yml from running',
+    'auto approve on',
+    'Enable auto-approve',
+    'turn on auto approval, then write the plan',
+    'turn auto approve on for good',
+    'stop auto approve',
+    'Please, disable the auto-approval.',
+    'autoapprove off',
 ])
 {
     test(`'${prompt.replaceAll('\n', '\\n')}' is no switch: nothing is saved`, (t) =>
@@ -206,7 +205,7 @@ test('a hook that sits outside a repo\'s .claude/kit saves nothing, says so and 
 
     assert.equal(status, 0);
     assert.equal(fs.existsSync(path.join(outer, '.claude')), false);
-    assert.match(output.systemMessage, /^kit: auto-run off \| scoring on \(pass 90\)/);
+    assert.match(output.systemMessage, /^kit: auto-run off \| scoring 90 rounds 3/);
     assert.match(contextOf(output), / not saved - .*\.claude\/kit\/settings\.mjs.*;$/);
 });
 
@@ -231,11 +230,11 @@ for (const [label, breakIt] of [
 
 test("a save keeps the file's other keys", (t) =>
 {
-    const repo = makeHookRepo(t, { [KIT_FILE]: { search_model: 'sonnet', note: 'kept' } });
+    const repo = makeHookRepo(t, { [KIT_FILE]: { searchModel: 'sonnet', note: 'kept' } });
 
     runHook(repo, promptInput('stop scoring'));
 
-    assert.deepEqual(readKitFile(repo), { ...DEFAULT_FILE, search_model: 'sonnet', note: 'kept', scoring: 'off' });
+    assert.deepEqual(readKitFile(repo), { ...DEFAULT_FILE, searchModel: 'sonnet', note: 'kept', scoring: 'off' });
 });
 
 for (const prompt of ['auto run on', 'plan model fable'])
@@ -250,7 +249,7 @@ for (const prompt of ['auto run on', 'plan model fable'])
         assert.equal(fs.readFileSync(path.join(repo, KIT_FILE), 'utf8'), '{ not json');
         assert.match(contextOf(output), / not saved - .*fix or delete it;$/);
         assert.match(stderr, /fix or delete it/);
-        assert.match(output.systemMessage, /^kit: auto-run off \| scoring on \(pass 90\)/);
+        assert.match(output.systemMessage, /^kit: auto-run off \| scoring 90 rounds 3/);
     });
 
     test(`a file that cannot be written never blocks '${prompt}': exit 0, the line printed and Claude told`, (t) =>
@@ -267,7 +266,7 @@ for (const prompt of ['auto run on', 'plan model fable'])
             assert.equal(kitFileExists(repo), false);
             assert.match(contextOf(output), / not saved - .*cannot be written.*;$/);
             assert.match(stderr, /cannot be written/);
-            assert.match(output.systemMessage, /^kit: auto-run off \| scoring on \(pass 90\)/);
+            assert.match(output.systemMessage, /^kit: auto-run off \| scoring 90 rounds 3/);
         }
         finally { fs.chmodSync(kitFolder, 0o755); }
     });
@@ -293,6 +292,31 @@ for (const [label, stdin] of [['not JSON', 'not json at all'], ['empty', ''], ['
         const { status, output } = runHook(makeHookRepo(t), stdin);
 
         assert.equal(status, 0);
-        assert.match(output.systemMessage, /^kit: auto-run off \| scoring on \(pass 90\)/);
+        assert.match(output.systemMessage, /^kit: auto-run off \| scoring 90 rounds 3/);
     });
 }
+
+test('a kit file with only old names shows the right values on the line and is migrated once; a second request changes nothing', (t) =>
+{
+    const old = { auto_run: 'on', pass_score: 80, plan_model: 'fable', auto_approve: 'on' };
+    const repo = makeHookRepo(t, { [KIT_FILE]: old });
+
+    const first = runHook(repo, promptInput());
+
+    assert.equal(first.status, 0);
+    assert.equal(first.output.systemMessage, 'kit: auto-run on | scoring 80 rounds 3 | plan fable | audit fable | review opus | implement sonnet | search haiku');
+    assert.ok(contextOf(first.output).includes(`autoRun=on (${KIT_FILE});`), contextOf(first.output));
+    assert.ok(contextOf(first.output).includes(`passScore=80 (${KIT_FILE});`), contextOf(first.output));
+    const migrated = readKitFile(repo);
+    assert.deepEqual(Object.keys(migrated).slice(0, 3), ['autoRun', 'passScore', 'planModel']);
+    assert.deepEqual([migrated.autoRun, migrated.passScore, migrated.planModel], ['on', 80, 'fable']);
+    for (const name of ['auto_run', 'pass_score', 'plan_model', 'auto_approve']) assert.equal(Object.hasOwn(migrated, name), false, name);
+    const afterFirst = fs.readFileSync(path.join(repo, KIT_FILE), 'utf8');
+    fs.utimesSync(path.join(repo, KIT_FILE), 1_000, 1_000);
+
+    const second = runHook(repo, promptInput());
+
+    assert.equal(second.output.systemMessage, first.output.systemMessage);
+    assert.equal(fs.readFileSync(path.join(repo, KIT_FILE), 'utf8'), afterFirst);
+    assert.equal(fs.statSync(path.join(repo, KIT_FILE)).mtimeMs, 1_000_000);
+});

@@ -2,4 +2,6 @@
 export function completeKitSettings(
     root: string,
     options?: { check?: boolean },
-): { ok: true; changed: boolean } | { ok: false; error: string; skipped?: true };
+):
+    | { ok: true; changed: boolean; renamed: [string, string][]; removed: string[]; added: string[] }
+    | { ok: false; error: string; skipped?: true };
