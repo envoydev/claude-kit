@@ -108,7 +108,7 @@ The second part is the scoring summary: `scoring <passScore> rounds <scoringRoun
 | `autoRun` | `KIT_AUTO_RUN` | whether a session runs in auto-run from its first ask, `on` or `off`; with it on the run also approves every spec, design and plan itself, below the pass score too, marked | off |
 | `scoringEnd` | none | how the `refining-plans` loop ends: `rounds`, after `scoringRounds` graded rounds or an early stop, or `level`, re-grading until the draft reaches `passScore` | `rounds` |
 | `scoringRounds` | none | in `rounds` mode, the most graded rounds, round 0 counted; a whole number from 1 to 10 | 3 |
-| `scoringStall` | none | in `level` mode, the graded rounds in a row with no new best that stop the loop; a whole number from 1 to 10 | 3 |
+| `scoringStall` | none | in `level` mode, the graded rounds in a row with no progress that stop the loop (progress is fewer open BLOCKERs or MATERIALs than any earlier round, or a total that beats a best under the pass score; a clean draft whose ceiling is under the pass score makes none); a whole number from 1 to 10 | 3 |
 
 A complete file, the names a user set first and the rest after them in the fixed order (the five models, the pass score, scoring, auto-run, `scoringEnd`, `scoringRounds`, `scoringStall`):
 

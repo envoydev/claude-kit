@@ -159,11 +159,12 @@ test('level mode: a pass with fixes does not end the loop - the draft is revised
 test('level mode: a draft with progress is revised, whatever the ceiling, the closable points or the rounds', () =>
 {
     const nothing = { ceiling: 10, closable: 0 };
-    assert.equal(lineOf(series(60, 61, 63, 66, 70, 75), nothing, LEVEL_MODE), 'revise - stall 0/3');
-    assert.equal(lineOf(series(60, 62), { ...nothing, roundLimit: 1, bought: 0 }, LEVEL_MODE), 'revise - stall 0/3');
+    const withMaterial = (...totals) => totals.map((total, index) => round(index, total, { materials: 1 }));
+    assert.equal(lineOf(withMaterial(60, 61, 63, 66, 70, 75), nothing, LEVEL_MODE), 'revise - stall 0/3');
+    assert.equal(lineOf(withMaterial(60, 62), { ...nothing, roundLimit: 1, bought: 0 }, LEVEL_MODE), 'revise - stall 0/3');
 });
 
-test("level mode: 86, 84, 86 after a best of 86 is three rounds with no new best, and the stall stops the loop", () =>
+test("level mode: 86, 84, 86 after a best of 86 is three rounds with no progress, and the stall stops the loop", () =>
 {
     assert.equal(lineOf(series(60, 86, 86, 84, 86), {}, LEVEL_MODE), 'stopped stall ask - stall 3/3');
     assert.equal(lineOf(series(60, 86, 86, 84), {}, LEVEL_MODE), 'revise - stall 2/3');
@@ -194,7 +195,7 @@ test('level mode: progress resets the count, and only the trailing rounds count'
     assert.equal(lineOf(series(60, 70, 70, 70), {}, LEVEL_MODE), 'revise - stall 2/3');
 });
 
-test('level mode: scoringStall is the number of graded rounds in a row with no new best', () =>
+test('level mode: scoringStall is the number of graded rounds in a row with no progress', () =>
 {
     assert.equal(lineOf(series(60, 60), {}, { ...LEVEL_MODE, scoringStall: 1 }), 'stopped stall ask - stall 1/1');
     assert.equal(lineOf(series(60, 70, 70, 70, 70), {}, { ...LEVEL_MODE, scoringStall: 4 }), 'revise - stall 3/4');
@@ -219,6 +220,79 @@ test('level mode: a stop takes the same action as in rounds mode', () =>
 test('level mode: a caller round limit and bought rounds are ignored', () =>
 {
     assert.equal(lineOf(series(60, 70, 80), { roundLimit: 1, bought: 0 }, LEVEL_MODE), 'revise - stall 0/3');
+});
+
+// The progress rule: fewer open BLOCKERs or MATERIALs, or a new best while the best is under the pass score.
+
+const STALL_TWO = { ...LEVEL_MODE, scoringStall: 2 };
+const withOpen = (open, ...totals) => totals.map((total, index) => round(index, total, open));
+
+test('level mode: a score that creeps up at or over the pass score with a MATERIAL open is a stall', () =>
+{
+    assert.equal(lineOf(withOpen({ materials: 1 }, 92, 93, 94), {}, STALL_TWO), 'stopped stall ask - stall 2/2');
+    assert.equal(lineOf(withOpen({ materials: 1 }, 90, 91), {}, STALL_TWO), 'revise - stall 1/2');
+});
+
+test('level mode: a rise past the pass score with a MATERIAL open is progress the first time only', () =>
+{
+    assert.equal(lineOf(withOpen({ materials: 1 }, 86, 92), {}, LEVEL_MODE), 'revise - stall 0/3');
+    assert.equal(lineOf(withOpen({ materials: 1 }, 86, 92, 94), {}, LEVEL_MODE), 'revise - stall 1/3');
+});
+
+test('level mode: fewer open MATERIALs at a flat total over the pass score is progress', () =>
+{
+    assert.equal(lineOf([round(0, 92, { materials: 2 }), round(1, 92, { materials: 1 })], {}, LEVEL_MODE), 'revise - stall 0/3');
+});
+
+test('level mode: fewer open BLOCKERs at a flat total is progress, even where a MATERIAL opens', () =>
+{
+    assert.equal(lineOf([round(0, 70, { blockers: 1 }), round(1, 70, { materials: 1 })], {}, LEVEL_MODE), 'revise - stall 0/3');
+});
+
+test('level mode: fewer open BLOCKERs than the fewest of all earlier rounds is progress, not fewer than the round before', () =>
+{
+    const rounds = [round(0, 70, { blockers: 1 }), round(1, 70, { blockers: 2 }), round(2, 70, { blockers: 1 })];
+    assert.equal(lineOf(rounds, {}, STALL_TWO), 'stopped stall ask - stall 2/2');
+});
+
+test('level mode: a draft with nothing open, under the pass score and a ceiling under it too, stalls whatever it scores', () =>
+{
+    assert.equal(lineOf(series(80, 81, 82), { ceiling: 85 }, STALL_TWO), 'stopped stall ask - stall 2/2');
+});
+
+test('level mode: the same draft with a ceiling at the pass score or more is still revised', () =>
+{
+    assert.equal(lineOf(series(80, 81, 82), { ceiling: 95 }, STALL_TWO), 'revise - stall 0/2');
+    assert.equal(lineOf(series(80, 81, 82), { ceiling: 90 }, STALL_TWO), 'revise - stall 0/2');
+});
+
+test('level mode: with no ceiling given the low-ceiling rule does not apply', () =>
+{
+    assert.equal(decide({ rounds: series(80, 81, 82), settings: STALL_TWO }).line, 'revise - stall 0/2');
+});
+
+test('level mode: an older clean round is judged by the ceiling only while the newest round is in the same state', () =>
+{
+    const newestOpen = [round(0, 80), round(1, 81), round(2, 81, { materials: 1 })];
+    assert.equal(lineOf(newestOpen, { ceiling: 85 }, STALL_TWO), 'revise - stall 1/2');
+});
+
+test('level mode: a low ceiling does not stall a round that still has a MATERIAL open', () =>
+{
+    const stillOpen = [round(0, 80, { materials: 1 }), round(1, 82, { materials: 1 })];
+    assert.equal(lineOf(stillOpen, { ceiling: 85 }, LEVEL_MODE), 'revise - stall 0/3');
+});
+
+test('level mode: closing the last MATERIAL does not lift the low-ceiling rule', () =>
+{
+    const closed = [round(0, 80, { materials: 1 }), round(1, 82)];
+    assert.equal(lineOf(closed, { ceiling: 85 }, LEVEL_MODE), 'revise - stall 1/3');
+});
+
+test('level mode: a low ceiling does not stall a round that still has a BLOCKER open', () =>
+{
+    const blocked = [round(0, 60, { blockers: 1 }), round(1, 61, { blockers: 1 })];
+    assert.equal(lineOf(blocked, { ceiling: 85 }, STALL_TWO), 'revise - stall 0/2');
 });
 
 // --- the script ---
@@ -293,6 +367,15 @@ test('the script in level mode prints the stall count and needs no ceiling or cl
 
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, 'stopped stall ask - stall 2/2\n');
+});
+
+test('the script in level mode takes --ceiling: a clean draft under the pass score with a ceiling under it stalls', (t) =>
+{
+    const repo = makeScoringRepo(t, { settings: { scoringEnd: 'level', scoringStall: 2 }, rounds: series(80, 81, 82) });
+
+    assert.equal(run(repo, [SCORES, '--ceiling', '85']).stdout, 'stopped stall ask - stall 2/2\n');
+    assert.equal(run(repo, [SCORES, '--ceiling', '95']).stdout, 'revise - stall 0/2\n');
+    assert.equal(run(repo, [SCORES]).stdout, 'revise - stall 0/2\n');
 });
 
 test('auto-run in the kit settings file turns the ask into the marked approval', (t) =>
