@@ -31,6 +31,10 @@ These are the user's own rulings, gathered in one rule (the user, 2026-11-19).
 - A question gets an answer, not the work. Answer it, and start nothing on its matter.
 - A question asks what, why, how, whether or if we can, such as 'why does X fail?', 'do we need Y?' or 'can we add Z?'.
 - A request in question form is a request, such as 'can you fix X?' or 'could you add Y?'.
+- A discussion gets an answer, not the work. It is an idea, an opinion or an observation the user states, thinking aloud ('what if we Z?', 'X seems wrong'), or 'what do you think?'.
+- For a discussion, give your view or a hard review, and at most read-only checks. End with one line that recommends starting, or none. Make no edit, commit, sync or push, and no agent that edits.
+- A request names an act, such as 'add X' or 'fix Y'. A message that could be either is a discussion.
+- Why: the user asked to talk an idea through and the agent built it (the user, 2026-12-21).
 - For a question, make no change: no edit, commit, sync or push, and no agent that edits. Reads, read-only checks and read-only search agents that answer it are fine.
 - Start the work only on the user's own words for it, such as 'do it' or 'fix it'. A slash command that starts work, such as '/solve-task can we add X?', is that word. So is a 'yes' or 'go' to the last answer's recommendation.
 - The answer names a fix in one line at most, as its recommendation. Give no patch, plan or steps unless the question asks how.
