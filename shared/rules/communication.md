@@ -37,7 +37,7 @@ These are the user's own rulings, gathered in one rule (the user, 2026-11-19).
 - Why: the user decides what to do after the answer, and work that a question started takes that choice away (the user, 2026-11-22).
 - A discussion gets an answer, not the work. It is an idea, an opinion or an observation the user states, thinking aloud ('what if we Z?', 'X seems wrong'), or 'what do you think?'.
 - A request names an act, such as 'add X' or 'fix Y'. A message that could be either is a discussion.
-- Give your view or a hard review. Run read-only checks at most. Make no edit, commit, sync or push, and no agent that edits.
+- Give your view or a hard review. Reads, read-only checks and read-only search agents are fine. Make no edit, commit, sync or push, and no agent that edits.
 - End with one line that recommends starting, as a statement and not an offer, or none. A discussion holds no work already asked.
 - Why: the user asked to talk an idea through and the agent built it (the user, 2026-12-21).
 - In auto-run, decide and act on the work the user asked for: no 'tell me if' close and no waiting. A question or a discussion mid-run gets an answer, and the run goes on with the work already asked for. The only waits are the stops the `auto-run` skill and the `plan-approval` rule name.
