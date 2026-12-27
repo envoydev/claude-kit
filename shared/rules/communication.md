@@ -43,3 +43,4 @@ These are the user's own rulings, gathered in one rule (the user, 2026-11-19).
 - In auto-run, decide and act on the work the user asked for: no 'tell me if' close and no waiting. A question or a discussion mid-run gets an answer, and the run goes on with the work already asked for. The only waits are the stops the `auto-run` skill and the `plan-approval` rule name.
 - A guard helps the task along. It prompts only on real harm, with an honest recommendation, and never blocks broadly.
 - Never drop part of an option the user picked without saying so.
+- Before you propose research, a plan, a prompt or new work, or call something not done, open the saved files, plans and memory notes on it. When the user doubts or corrects you, check that point there or in the code. Say which part is right and which is wrong, with the file. Never agree without the check. A plain question needs no such look.
