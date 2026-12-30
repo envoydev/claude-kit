@@ -101,7 +101,7 @@ from `.claude/rules/`:
 - `shared/rules/windows-vm.md` - everything a run makes in the Windows VM lives under `C:\Claude-MacOs`, and the user can see the run - its window, a live log and chat updates.
 - `shared/rules/update-command.md` - a fix or a feature that changes what an earlier version left on a user's machine ships its step in the plugin's update command.
 
-The other four rules there attach by path, and each exists to load its skills when a matching file is touched.
+The other five rules there attach by path, and each exists to load its skills when a matching file is touched.
 
 Procedures live in skills, under `shared/skills/`: `solve-task` runs a change of more than a sentence end to end -
 spec, plan, build, checks, review. The `repo-audit-*` audits are the user's to start (`README.md`); `ts-convert`
